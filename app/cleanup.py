@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import shutil
 from pathlib import Path
 
 from sqlalchemy import Engine
@@ -33,12 +34,25 @@ def run_once(upload_dir: Path, engine: Engine) -> tuple[int, int]:
     return reports, files
 
 
+LOW_DISK_GB, LOW_DISK_SHARE = 1.0, 0.05
+
+
+def check_disk(path: Path) -> None:
+    """An incident when the data disk is nearly full (uploads and SQLite would start failing)."""
+    usage = shutil.disk_usage(path)
+    free_gb = usage.free / 1e9
+    if free_gb < LOW_DISK_GB or usage.free / usage.total < LOW_DISK_SHARE:
+        log.error("disk space low", extra={"free_gb": round(free_gb, 2),
+                                           "free_pct": round(100 * usage.free / usage.total, 1)})
+
+
 async def loop(upload_dir: Path, engine: Engine, every_s: float = 3600) -> None:
     while True:
         try:
             reports, files = await asyncio.to_thread(run_once, upload_dir, engine)
             if reports or files:
                 log.info("cleanup", extra={"reports_deleted": reports, "files_deleted": files})
+            check_disk(upload_dir)
         except Exception:  # noqa: BLE001
             log.exception("cleanup failed")
         await asyncio.sleep(every_s)

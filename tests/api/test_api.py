@@ -190,9 +190,33 @@ def test_runner_marks_stuck_or_crashed_jobs(tmp_path, monkeypatch, target, code)
     with engine.begin() as c:
         repo.create_report(c, "r" * 22, "x.bin", 2, repo.now())
     monkeypatch.setattr(jobs, "run_job", getattr(slow_job, target))
+    from app import observe
+
+    observe.setup(s.obs_config(), stdout=False)
     runner = jobs.JobRunner(s)
-    asyncio.run(runner._run(runner.spec("r" * 22, log, repo.iso(repo.now()), 2)))
+    asyncio.run(runner._run(runner.spec("r" * 22, log, repo.iso(repo.now()), 2, "x.bin")))
     with engine.connect() as c:
         row = repo.report_row(c, "r" * 22)
     assert row.status == "failed" and row.error_code == code
     assert not log.exists()
+    incident = (tmp_path / "logs" / "incidents.log").read_text()
+    assert ("| job timed out |" if code == "TIMEOUT" else "| job process died |") in incident
+    assert code == "TIMEOUT" or "exit_code=3 likely=INTERNAL" in incident
+    assert "report=" + "r" * 22 in incident
+    if code == "TIMEOUT":  # the killed job's own last lines come from the shared app.log
+        assert "defy.jobs job started report=" in incident
+
+
+def test_request_error_is_500_json_and_an_incident(client, monkeypatch, synth_dir):
+    rid = upload(client, synth_dir / "healthy.bin").json()["report_id"]
+    wait_done(client, rid)
+
+    def boom(*a, **k):
+        raise RuntimeError("database fell over")
+
+    monkeypatch.setattr(repo, "get_body", boom)
+    r = client.get(f"/api/reports/{rid}")
+    assert r.status_code == 500 and r.json()["error"]["code"] == "INTERNAL"
+    text = (client.app_settings.resolved_log_dir / "incidents.log").read_text()
+    assert "| defy.web | request failed |" in text and f"path=/api/reports/{rid}" in text
+    assert "RuntimeError: database fell over" in text

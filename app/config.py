@@ -26,6 +26,31 @@ class Settings(BaseSettings):
     llm_enabled: bool = False
     feedback_enabled: bool = False  # R9: dropped from the PRD user flow, kept switchable
     job_inline: bool = False  # tests only: run jobs in-process
+    # Observability (app/observe.py). LOG_DIR defaults to a "logs" folder next to the database.
+    log_dir: Path | None = None
+    alert_email_to: str = ""  # set this and SMTP_HOST to get an email when something breaks
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    alert_email_from: str = ""
+
+    @property
+    def resolved_log_dir(self) -> Path:
+        if self.log_dir:
+            return self.log_dir
+        if self.database_url.startswith("sqlite:///"):
+            return Path(self.database_url.removeprefix("sqlite:///")).parent / "logs"
+        return Path("logs")
+
+    def obs_config(self):
+        from app.observe import AlertConfig, ObsConfig
+
+        alert = None
+        if self.alert_email_to and self.smtp_host:
+            alert = AlertConfig(to=self.alert_email_to, host=self.smtp_host, port=self.smtp_port,
+                                user=self.smtp_user, password=self.smtp_password, sender=self.alert_email_from)
+        return ObsConfig(log_dir=str(self.resolved_log_dir), level=self.log_level, alert=alert)
 
     @property
     def max_upload_bytes(self) -> int:

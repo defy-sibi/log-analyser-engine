@@ -5,8 +5,11 @@
 """
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from pathlib import Path
+
+log = logging.getLogger("defy.engine")
 
 ENGINE_VERSION = "0.2.0"
 
@@ -29,8 +32,14 @@ def analyse(path, on_progress: Callable[[int], None] | None = None, report_id: s
 
     cfg = load_thresholds()
     validate(cfg)
-    log = parse_log(Path(path), on_progress=_scaled(on_progress, 0, 80))
-    ctx = build_context(log, cfg)
+    data = parse_log(Path(path), on_progress=_scaled(on_progress, 0, 80))
+    m = data.meta
+    log.info("parsed", extra={"autopilot": m.autopilot, "vehicle": m.vehicle, "firmware": m.firmware,
+                              "board": m.board, "duration_s": round(m.duration_s, 1),
+                              "tables": ",".join(sorted(data.tables))})
+    ctx = build_context(data, cfg)
+    log.info("flight context", extra={"armed_s": round(sum(e - s for s, e in ctx.armed), 1),
+                                      "flying_s": round(sum(e - s for s, e in ctx.flying), 1)})
     if on_progress:
         on_progress(85)
     checks = run_all(ctx, report_id=report_id)
@@ -48,7 +57,7 @@ def analyse(path, on_progress: Callable[[int], None] | None = None, report_id: s
         overall=overall_status(c.status for c in checks),
         summary=summary,
         checks=checks,
-        events=build_events(log),
+        events=build_events(data),
         notes=notes,
         signals={c.id: series_for(c, ctx) for c in checks if c.signals},
     )

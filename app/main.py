@@ -5,16 +5,15 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
-import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import api, cleanup, pages, repo
+from app import api, cleanup, observe, pages, repo
 from app.config import Settings, get_settings
 from app.db import get_engine
 from app.jobs import JobRunner
@@ -25,23 +24,7 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 
 
-class JsonFormatter(logging.Formatter):
-    def format(self, record: logging.LogRecord) -> str:
-        out = {"level": record.levelname, "logger": record.name, "event": record.getMessage()}
-        for k in ("report_id", "reports_deleted", "files_deleted"):
-            if hasattr(record, k):
-                out[k] = getattr(record, k)
-        if record.exc_info:
-            out["exc"] = self.formatException(record.exc_info)
-        return json.dumps(out)
-
-
-def setup_logging(level: str) -> None:
-    h = logging.StreamHandler(sys.stdout)
-    h.setFormatter(JsonFormatter())
-    root = logging.getLogger("defy")
-    root.handlers[:] = [h]
-    root.setLevel(level)
+log = logging.getLogger("defy.web")
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -52,18 +35,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         from engine.registry import validate
         from engine.thresholds import load_thresholds
 
-        setup_logging(settings.log_level)
-        engine = get_engine(settings.database_url)
-        migrate(engine)  # 2
-        with engine.begin() as c:  # 3
-            repo.mark_interrupted(c, message("INTERRUPTED"), repo.now(), settings.result_ttl_days)
-        settings.upload_dir.mkdir(parents=True, exist_ok=True)
-        settings.upload_dir.chmod(0o700)
-        cleanup.sweep_uploads(settings.upload_dir, engine, everything=True)  # 4
-        validate(load_thresholds())  # 5
-        runner = JobRunner(settings)
-        app.state.settings, app.state.engine, app.state.runner = settings, engine, runner
-        await runner.start()  # 6
+        observe.setup(settings.obs_config())
+        try:
+            engine = get_engine(settings.database_url)
+            migrate(engine)  # 2
+            with engine.begin() as c:  # 3
+                interrupted = repo.mark_interrupted(c, message("INTERRUPTED"), repo.now(), settings.result_ttl_days)
+            if interrupted:
+                log.error("server restarted while jobs were running", extra={"jobs_interrupted": interrupted})
+            settings.upload_dir.mkdir(parents=True, exist_ok=True)
+            settings.upload_dir.chmod(0o700)
+            cleanup.sweep_uploads(settings.upload_dir, engine, everything=True)  # 4
+            validate(load_thresholds())  # 5
+            runner = JobRunner(settings)
+            app.state.settings, app.state.engine, app.state.runner = settings, engine, runner
+            await runner.start()  # 6
+        except Exception:
+            log.critical("startup failed", exc_info=True)
+            observe.flush_alerts()
+            raise
+        log.info("started", extra={"log_dir": str(settings.resolved_log_dir),
+                                   "alerts": "email" if settings.obs_config().alert else "file only"})
         sweeper = asyncio.create_task(cleanup.loop(settings.upload_dir, engine))
         try:
             yield
@@ -75,7 +67,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
-        resp = await call_next(request)
+        try:
+            with observe.context(method=request.method, path=request.url.path):
+                resp = await call_next(request)
+        except Exception:
+            with observe.context(method=request.method, path=request.url.path):
+                log.exception("request failed")
+            resp = JSONResponse({"error": {"code": "INTERNAL", "message": message("INTERNAL")}}, status_code=500)
         resp.headers.setdefault("Content-Security-Policy", CSP)
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")
         resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")

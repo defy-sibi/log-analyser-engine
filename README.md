@@ -34,7 +34,7 @@ python -m scripts.text_to_bin flight.log flight.bin      # convert a Mission Pla
 ## Tests
 
 ```bash
-pytest -q                               # 92 tests; real-log tests skip when the logs aren't present
+pytest -q                               # 98 tests; real-log tests skip when the logs aren't present
 bash scripts/fetch_test_logs.sh         # download the public real logs into tests/golden/logs/
 python -m scripts.calibrate             # table of every check on every golden log; exits 1 on a mismatch
 python -m scripts.perf --mb 100         # time a 100 MB log
@@ -63,6 +63,27 @@ Flying time comes from PX4's land detector. Limits: PX4 older than 1.13 logs vib
 units, so its level isn't judged (clipping still is). VTOL and fixed-wing logs are rejected.
 Tested on PX4 1.11 (rejected VTOL), 1.15 SITL, 1.16 hardware and 11 synthetic scenarios; a 92 MB
 `.ulg` analyses in 2.4 s.
+
+## When something breaks
+
+Everything is logged to `LOG_DIR` (default `logs/` next to the database: `data/logs/` locally,
+`/data/logs/` in Docker). No outside services.
+
+- `app.log`: every line from the web server and the job processes.
+- `incidents.log`: one block per error, with what broke, the report it was working on, the traceback
+  and the log lines just before it. Errors include a crashed request, a job that failed, timed out or
+  ran out of memory, a check that crashed, a restart mid-job, low disk space and a failed startup.
+  A pilot's bad file (not a log, a plane, no flight) is a warning in `app.log`, not an incident.
+
+```bash
+python -m scripts.incidents              # last 24 h: counts by kind, newest 3 in full
+python -m scripts.incidents --id 6f53d375
+```
+
+For a real-time email, set `ALERT_EMAIL_TO` and the `SMTP_*` settings (see `.env.example`; a Gmail
+app password works). At most one email per kind of problem every 15 minutes; repeats are counted in
+the next one. The one thing it can't report is the whole server being down: for that, an uptime
+check from outside is needed.
 
 ## Deploy (single small VM)
 

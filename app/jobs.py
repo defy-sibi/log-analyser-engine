@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from app import repo
+from app import observe, repo
 from app.config import Settings
 from app.db import get_engine
 from app.messages import message
@@ -26,6 +26,8 @@ class JobSpec:
     database_url: str
     ttl_days: int
     memory_mb: int
+    file_name: str = ""
+    obs: observe.ObsConfig | None = None  # set: the job process logs to the same files and alerts
 
 
 class ProgressWriter:
@@ -63,6 +65,10 @@ def run_job(spec: JobSpec) -> None:
             resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
         except (ImportError, ValueError, OSError):
             pass
+    if spec.obs and mp.current_process().name != "MainProcess":
+        observe.setup(spec.obs, stdout=True)
+    observe.set_context(report=spec.report_id)
+    log.info("job started", extra={"file": spec.file_name, "bytes": spec.file_size})
     started = time.monotonic()
     engine = get_engine(spec.database_url)
     try:
@@ -81,17 +87,24 @@ def run_job(spec: JobSpec) -> None:
                                       error_code=None, seconds=round(time.monotonic() - started, 2),
                                       vehicle=report.summary.vehicle, firmware=report.summary.firmware,
                                       check_statuses={x.id: x.status.value for x in report.checks})
+            log.info("job done", extra={"overall": report.overall.value,
+                                        "seconds": round(time.monotonic() - started, 2)})
         except ParseError as e:
+            # The pilot's file, not our code: logged for the record, not an incident.
+            log.warning("log rejected", extra={"code": e.code, "detail": e.detail[:200]})
             _fail(engine, spec, e.code, message(e.code, vehicle=e.detail or "unsupported"), started)
         except NoFlight:
+            log.warning("log rejected", extra={"code": "NO_FLIGHT"})
             _fail(engine, spec, "NO_FLIGHT", message("NO_FLIGHT"), started)
     except MemoryError:
+        log.error("job ran out of memory", exc_info=True)
         _fail(engine, spec, "OUT_OF_MEMORY", message("OUT_OF_MEMORY"), started)
-    except Exception:  # noqa: BLE001 - the pilot gets INTERNAL; the traceback goes to the server log
-        log.exception("job failed", extra={"report_id": spec.report_id})
+    except Exception:  # noqa: BLE001 - the pilot gets INTERNAL; the traceback goes to the incident log
+        log.exception("job failed")
         _fail(engine, spec, "INTERNAL", message("INTERNAL"), started)
     finally:
         Path(spec.path).unlink(missing_ok=True)  # the raw log never outlives its job
+        observe.flush_alerts()
 
 
 class JobRunner:
@@ -105,9 +118,9 @@ class JobRunner:
     def can_accept(self) -> bool:
         return self.queue.qsize() < self.s.max_queued_jobs
 
-    def spec(self, report_id: str, path: Path, created_at: str, file_size: int) -> JobSpec:
+    def spec(self, report_id: str, path: Path, created_at: str, file_size: int, file_name: str = "") -> JobSpec:
         return JobSpec(report_id, str(path), created_at, file_size, self.s.database_url,
-                       self.s.result_ttl_days, self.s.job_memory_mb)
+                       self.s.result_ttl_days, self.s.job_memory_mb, file_name, self.s.obs_config())
 
     async def submit(self, spec: JobSpec) -> None:
         await self.queue.put(spec)
@@ -130,7 +143,8 @@ class JobRunner:
             try:
                 await self._run(spec)
             except Exception:  # noqa: BLE001
-                log.exception("runner error", extra={"report_id": spec.report_id})
+                with observe.context(report=spec.report_id):
+                    log.exception("job runner error")
             finally:
                 self.running -= 1
                 self.queue.task_done()
@@ -148,10 +162,15 @@ class JobRunner:
             await asyncio.to_thread(p.join, 5)
             if p.is_alive():
                 p.kill()
+            with observe.context(report=spec.report_id):
+                log.error("job timed out", extra={"limit_s": self.s.job_timeout_s, "file": spec.file_name})
             with engine.begin() as c:
                 repo.fail_if_running(c, spec.report_id, "TIMEOUT", message("TIMEOUT"), repo.now(), self.s.result_ttl_days)
         elif p.exitcode != 0:
             code = "OUT_OF_MEMORY" if p.exitcode in (-9, 137) else "INTERNAL"
+            with observe.context(report=spec.report_id):
+                log.error("job process died", extra={"exit_code": p.exitcode, "likely": code, "file": spec.file_name,
+                                                     "memory_limit_mb": self.s.job_memory_mb})
             with engine.begin() as c:
                 repo.fail_if_running(c, spec.report_id, code, message(code), repo.now(), self.s.result_ttl_days)
         Path(spec.path).unlink(missing_ok=True)  # second line of defence

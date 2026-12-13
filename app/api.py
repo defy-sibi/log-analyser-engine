@@ -1,6 +1,7 @@
 """JSON routes under /api."""
 from __future__ import annotations
 
+import logging
 import secrets
 from typing import Literal
 
@@ -13,6 +14,7 @@ from app.messages import message
 from app.ratelimit import allow_upload, hash_ip
 from app.uploads import UploadError, save_upload
 
+log = logging.getLogger("defy.api")
 router = APIRouter(prefix="/api")
 REPORT_HEADERS = {"X-Robots-Tag": "noindex", "Referrer-Policy": "no-referrer"}
 
@@ -35,6 +37,7 @@ async def upload(request: Request, file: UploadFile | None = File(default=None))
         if not allow_upload(c, ip_hash, s.rate_limit_per_hour):
             return error("RATE_LIMITED", 429, {"Retry-After": "3600"})
     if not runner.can_accept():
+        log.warning("queue full, upload turned away", extra={"queued": runner.queue.qsize()})
         return error("BUSY", 503, {"Retry-After": "30"})
 
     report_id = secrets.token_urlsafe(16)
@@ -47,7 +50,7 @@ async def upload(request: Request, file: UploadFile | None = File(default=None))
     with _engine(request).begin() as c:
         repo.record_upload(c, ip_hash, at)
         repo.create_report(c, report_id, file.filename, size, at)
-    await runner.submit(runner.spec(report_id, path, repo.iso(at), size))
+    await runner.submit(runner.spec(report_id, path, repo.iso(at), size, file.filename or ""))
     return JSONResponse(
         {"report_id": report_id, "status_url": f"/api/reports/{report_id}/status",
          "report_url": f"/r/{report_id}"},
