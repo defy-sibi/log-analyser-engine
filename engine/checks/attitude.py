@@ -1,0 +1,54 @@
+from __future__ import annotations
+
+import numpy as np
+
+from engine import windows as W
+from engine.checks.base import Check, flag, fmt_t
+from engine.models import CheckResult, FlightContext
+
+
+class AttitudeCheck(Check):
+    id = "attitude"
+    title = "Attitude tracking"
+    required = [("ATT",)]
+    threshold_keys = ["attitude.warn_deg", "attitude.warn_min_s", "attitude.fail_deg", "attitude.fail_min_s"]
+    signals = ["ATT.DesRoll", "ATT.Roll", "ATT.DesPitch", "ATT.Pitch"]
+
+    def run(self, ctx: FlightContext) -> CheckResult:
+        cfg = ctx.cfg
+        a = ctx.table("ATT")
+        if not ctx.flying:
+            return self.not_logged("Not enough flight above 1 m to judge attitude tracking")
+        fly = W.mask(a["t"], ctx.flying)
+        warn, fail = cfg.value("attitude.warn_deg"), cfg.value("attitude.fail_deg")
+        flagged, metrics, first_fail = [], {}, None
+        for axis in ("Roll", "Pitch"):
+            des = f"Des{axis}"
+            if des not in a.columns or axis not in a.columns:
+                continue
+            err = np.abs(a[des].to_numpy() - a[axis].to_numpy())
+            fw = W.where(a["t"], (err > fail) & fly, min_duration=cfg.value("attitude.fail_min_s"))
+            ww = W.where(a["t"], (err > warn) & fly, min_duration=cfg.value("attitude.warn_min_s"))
+            ww = [w for w in ww if not any(f[0] <= w[0] and w[1] <= f[1] for f in fw)]
+            flagged += flag(fw, "fail", f"{axis.lower()} off by more than {fail:g}°")
+            flagged += flag(ww, "warn", f"{axis.lower()} off by more than {warn:g}°")
+            e = err[fly]
+            if e.size:
+                metrics[f"max_err_{axis.lower()}"] = (round(float(e.max()), 1), "deg")
+                metrics[f"rms_err_{axis.lower()}"] = (round(float(np.sqrt(np.mean(e ** 2))), 2), "deg")
+            for s, _ in fw:
+                if first_fail is None or s < first_fail[0]:
+                    peak = float(err[W.mask(a["t"], [(s, s + 2)])].max())
+                    first_fail = (s, axis.lower(), peak)
+
+        if first_fail:
+            s, axis, peak = first_fail
+            finding = f"{axis.capitalize()} stopped following the command at {fmt_t(s)} ({peak:.0f}° off)"
+        elif any(f.severity == "warn" for f in flagged):
+            f = min(flagged, key=lambda x: x.start_s)
+            finding = f"Tracking error above {warn:g}° at {fmt_t(f.start_s)} ({f.note})"
+        else:
+            worst = max((v[0] for k, v in metrics.items() if k.startswith("max_err")), default=0.0)
+            finding = f"Roll and pitch followed the commands (max error {worst:.0f}°)"
+        used = {"warn_deg": cfg.get("attitude.warn_deg"), "fail_deg": cfg.get("attitude.fail_deg")}
+        return self.result(finding, flagged, metrics=metrics, used=used)

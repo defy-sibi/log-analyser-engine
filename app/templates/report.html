@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Flight report · Defy</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body data-report-id="{{ report_id }}">
+  <header class="bar"><span class="stripe"></span><a class="brand" href="/" style="color:#fff;text-decoration:none">DEFY</a><span class="tag">Flight log analyzer</span></header>
+  <main class="wrap">
+    <section id="progress" class="progress">
+      <h1 id="p-title">Analysing your log…</h1>
+      <div class="meter"><i id="p-bar"></i></div>
+      <div id="p-stage" class="small">Waiting for a free slot</div>
+      <div id="p-error" class="errbox" role="alert" hidden></div>
+      <p id="p-again" hidden><a class="btn" href="/">Upload another log</a></p>
+    </section>
+
+    <section id="result" hidden>
+      <div class="summary">
+        <div>
+          <h1 id="r-title"></h1>
+          <div id="r-sub" class="small"></div>
+        </div>
+        <div class="actions">
+          <span id="r-overall" class="pill big"></span>
+          <button id="r-pdf" type="button" class="btn secondary">Download PDF</button>
+        </div>
+      </div>
+      <div id="r-notes"></div>
+      <div class="stats" id="r-stats"></div>
+
+      <h2>Health checks</h2>
+      <div class="checks" id="r-checks"></div>
+
+      <h2>Event timeline</h2>
+      <div id="r-timeline" class="plot" style="height:220px"></div>
+      <div class="tablewrap"><table class="events"><thead><tr><th>Time</th><th>Type</th><th>Event</th></tr></thead><tbody id="r-events"></tbody></table></div>
+
+      <footer id="r-footer"></footer>
+    </section>
+  </main>
+  <script src="/static/plotly.min.js"></script>
+  <script src="/static/pdf.js"></script>
+  <script src="/static/report.js"></script>
+</body>
+</html>

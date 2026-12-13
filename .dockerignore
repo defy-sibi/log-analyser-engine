@@ -1,0 +1,6 @@
+tests/
+scripts/
+.env
+*.bin
+__pycache__/
+.git/

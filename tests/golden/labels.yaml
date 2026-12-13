@@ -1,0 +1,35 @@
+# Real logs and the verdict an expert would give. The logs themselves live in tests/golden/logs/
+# (git-ignored); scripts/fetch_test_logs.sh downloads the public ones.
+
+largeprop-quad.bin:
+  source: "github.com/geoffreyheller/ardupilot-log-tools tests/fixtures (MIT), ArduCopter 4.7.0-dev"
+  problem: healthy
+  note: >
+    Cut-down fixture: no VIBE, XKF, POWR or ERR. GPS instance 0 has 8-14 satellites, so the
+    under-12-satellites rule from the ArduPilot docs warns; that is correct for the rule.
+  expect: {vibration: not_logged, ekf: not_logged, gps: warn, attitude: pass, motors: pass,
+           battery: pass, power: pass, failsafes: pass}
+
+copter-3.3.2-energy.bin:
+  source: >
+    "2016-02-28 17-42-01.log" from github.com/ThomDietrich/ardupilot-energy-analysis (GPL-3.0),
+    converted with scripts/text_to_bin.py. ArduCopter 3.3.2, flown until a battery failsafe.
+  problem: "battery failsafe at 1:17 (flight to depletion)"
+  expect: {battery: fail, failsafes: fail, vibration: pass, gps: pass, ekf: pass, attitude: pass}
+
+position_setpoint_triplet.ulg:
+  source: "github.com/foxglove/ulog tests (MIT). PX4 1.16.0, CUAV X7 Pro, octocopter, 42 s mission and land."
+  problem: "high vibration and motors 1 and 5 touching full output"
+  note: >
+    Defy's reading of the data, not an outside expert's label. vehicle_imu_status vibration sits at
+    5-10 m/s/s through the flight (Flight Review's orange band, touching red), and motor 1 hits 100%
+    on and off for about 1.5 s in total.
+  expect: {vibration: warn, motors: fail, gps: pass, ekf: pass, attitude: pass, failsafes: pass,
+           battery: pass, power: pass}
+
+sample_px4_events.ulg:
+  source: "github.com/PX4/pyulog test/ (BSD-3-Clause). PX4 1.15.0-dev SITL: takeoff, hold, return, land."
+  problem: healthy
+  note: "Simulated GPS reports 10 satellites, so the under-12 rule warns; correct for the rule."
+  expect: {gps: warn, vibration: pass, ekf: pass, attitude: pass, failsafes: pass, motors: pass,
+           battery: pass, power: pass}

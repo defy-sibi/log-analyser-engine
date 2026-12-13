@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Defy flight log analyzer</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="bar"><span class="stripe"></span><span class="brand">DEFY</span><span class="tag">Flight log analyzer</span></header>
+  <main class="wrap">
+    <h1>What went wrong on that flight?</h1>
+    <p class="lede">Upload an ArduPilot Copter log (<code>.bin</code>) or a PX4 multicopter log (<code>.ulg</code>). In about a minute you get a pass, warn or
+      fail on eight health checks, the signals behind each one, and a timeline of every error and mode change.</p>
+
+    <form id="upload" enctype="multipart/form-data">
+      <label class="drop" id="drop" tabindex="0">
+        <input type="file" id="file" name="file" accept=".bin,.BIN,.ulg,.ULG" hidden>
+        <strong>Drop your .bin or .ulg log here</strong>
+        <span>or click to choose a file · up to {{ max_mb }} MB · ArduCopter 4.x or PX4 1.13+</span>
+      </label>
+      <div id="err" class="errbox" role="alert" hidden></div>
+      <p class="note">Your raw log is deleted as soon as it has been analysed. The report is kept for
+        {{ ttl_days }} days and can be opened by anyone with its link.
+        {% if has_sample %}<a href="/sample">See a sample report.</a>{% endif %}</p>
+    </form>
+
+    <div class="facts">
+      <div class="fact"><b>Vibration and clipping</b>Accelerometer vibration against ArduPilot's and PX4's own limits.</div>
+      <div class="fact"><b>GPS and EKF</b>Satellites, HDop, glitches, estimator health and failsafes.</div>
+      <div class="fact"><b>Power and battery</b>Board voltage, brownouts, sag under load, battery failsafe.</div>
+      <div class="fact"><b>Motors and control</b>Saturation, motor imbalance, attitude tracking errors.</div>
+    </div>
+    <footer>Defy · engine v{{ version }} · A screening aid, not an airworthiness inspection.</footer>
+  </main>
+  <script src="/static/landing.js"></script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.env
+/data/
+tests/golden/logs/
+*.bin
+!tests/golden/logs/.gitkeep
+.venv/
+*.ulg
+!tests/golden/logs/.gitkeep
+.pytest_cache/
+.ruff_cache/
+.DS_Store

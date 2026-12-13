@@ -1,0 +1,33 @@
+"""Error codes and the messages pilots see. Written for the pilot, shown as is."""
+from __future__ import annotations
+
+MESSAGES: dict[str, str] = {
+    # upload
+    "NO_FILE": "Choose a .bin or .ulg log file to upload.",
+    "NOT_BIN": "Upload an ArduPilot log (.bin) or a PX4 log (.ulg).",
+    "TOO_LARGE": "Logs up to {max_mb} MB are supported.",
+    "NOT_DATAFLASH": "This file isn't an ArduPilot (.bin) or PX4 (.ulg) flight log.",
+    "RATE_LIMITED": "Too many uploads from your network. Try again in an hour.",
+    "BUSY": "The analyser is busy. Try again in a minute.",
+    # report access
+    "NOT_FOUND": "This report doesn't exist or has expired.",
+    "NOT_READY": "This report is still being prepared.",
+    "FEEDBACK_DISABLED": "Feedback isn't enabled.",
+    "UNKNOWN_CHECK": "That check isn't in this report.",
+    # jobs
+    "UNSUPPORTED_VEHICLE": "This looks like a {vehicle} log. Defy supports multicopters only, on ArduCopter or PX4.",
+    "PARSE_FAILED": "We couldn't read this log. It may be corrupted.",
+    "NO_FLIGHT": "The drone was never armed in this log.",
+    "TIMEOUT": "Analysis took too long. Try a shorter log.",
+    "OUT_OF_MEMORY": "This log is too large to analyse right now.",
+    "INTERRUPTED": "The server restarted during analysis. Please upload again.",
+    "INTERNAL": "Something went wrong on our side. Please try again.",
+}
+
+
+def message(code: str, **kw) -> str:
+    text = MESSAGES.get(code, MESSAGES["INTERNAL"])
+    try:
+        return text.format(**kw)
+    except KeyError:
+        return text.replace("{vehicle}", "unsupported vehicle's").replace("{max_mb}", "100")

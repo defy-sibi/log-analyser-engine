@@ -1,0 +1,11 @@
+# Replace the placeholder domain. Caddy provisions HTTPS automatically.
+logs.defytech.org {
+    request_body {
+        max_size 110MB
+    }
+    reverse_proxy 127.0.0.1:8000 {
+        transport http {
+            read_timeout 120s
+        }
+    }
+}
