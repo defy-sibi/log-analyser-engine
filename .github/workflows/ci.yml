@@ -1,4 +1,4 @@
-# Lint and test on every push and pull request.
+# Lint and test on every push and pull request. A version tag (v0.3.0) also releases to production.
 # Kept lean for a private repo's free allowance (~2,000 Linux minutes a month): one Python version,
 # pip and test-log caches, docs-only changes skipped, and older runs on the same branch cancelled.
 name: ci
@@ -6,6 +6,7 @@ name: ci
 on:
   push:
     branches: [main]
+    tags: ["v*"]  # path filters below don't apply to tag pushes, so a release always runs
     paths-ignore: ["**/*.md", "Caddyfile", ".env.example"]
   pull_request:
     paths-ignore: ["**/*.md", "Caddyfile", ".env.example"]
@@ -55,11 +56,12 @@ jobs:
       - name: Calibration table
         run: python -m scripts.calibrate
 
-  # After the tests pass on main: build the production image and publish it to GitHub's container
-  # registry (free, private like the repo). The server checks for a new image every 5 minutes.
+  # Release: only for a version tag (git tag v0.3.0 && git push --tags), after the tests pass.
+  # Publishes the image to GitHub's container registry (private, like the repo) as :v0.3.0 and
+  # :stable. The server follows :stable and checks for a new one every hour.
   publish:
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -67,6 +69,14 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v5
+
+      - name: Tag matches ENGINE_VERSION
+        run: |
+          code=$(python3 -c "import re; print(re.search(r'ENGINE_VERSION = \"(.+?)\"', open('engine/__init__.py').read()).group(1))")
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$code" != "$tag" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match ENGINE_VERSION $code in engine/__init__.py"; exit 1
+          fi
 
       - uses: docker/setup-buildx-action@v3
 
@@ -82,7 +92,7 @@ jobs:
           platforms: linux/amd64  # the GCP e2-micro server is x86
           push: true
           tags: |
-            ghcr.io/${{ github.repository }}:latest
-            ghcr.io/${{ github.repository }}:${{ github.sha }}
+            ghcr.io/${{ github.repository }}:${{ github.ref_name }}
+            ghcr.io/${{ github.repository }}:stable
           cache-from: type=gha
           cache-to: type=gha,mode=max
