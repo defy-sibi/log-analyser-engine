@@ -114,8 +114,12 @@ record `logs` in Hostinger's zone for defytech.org.
 - **Rolling back:** on the server, `sudo /opt/defy/use-version.sh v0.2.0` runs that release now and pins it;
   `sudo /opt/defy/use-version.sh stable` goes back to following releases. `/opt/defy/update.log` records
   every switch.
-- **One-time setup:** `deploy/server-setup.sh`, run on the server (swap, Docker, registry login with a
-  read-only GitHub token, app + Caddy for HTTPS, the hourly release check and nightly database backups).
+- **One-time setup:** `deploy/server-setup.sh`, run on the server (swap, Docker, app + Caddy for HTTPS,
+  the hourly release check and nightly database backups). Two ways to get releases:
+  `bash server-setup.sh --build` builds each `v*` tag on the server straight from the public GitHub repo
+  (no Actions, registry or token needed; a release takes 3-6 minutes to build there), and
+  `bash server-setup.sh` pulls the image CI publishes to ghcr.io (needs Actions and a read:packages
+  token; required once the repo is private). Re-running in the other mode switches over.
 - **On the server:** everything lives in `/opt/defy` (`compose.yaml`, `.env`, `data/` with the
   database and `logs/`, `backups/`). `sudo docker compose logs -f app` shows the live log.
 - **Cost:** the VM and disk are in GCP's free tier; the public IPv4 is about $3.65/month. A ₹500

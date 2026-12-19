@@ -1,22 +1,29 @@
 #!/usr/bin/env bash
 # One-time setup of the Defy log analyzer on a fresh Ubuntu 24.04 server (GCP e2-micro).
-# Run as your normal user in the server's browser SSH window:   bash server-setup.sh
+# Run as your normal user in the server's browser SSH window:
 #
-# It installs Docker from Ubuntu's own packages, adds 2 GB of swap (the e2-micro has 1 GB of RAM),
-# logs in to GitHub's container registry with a read-only token you paste (it is not shown or
-# logged), and starts:
-#   app      the analyzer, release APP_TAG from .env ("stable" = the newest v* tag), one
-#            analysis at a time
+#   bash server-setup.sh --build   build each release on the server from the public GitHub repo's
+#                                  v* tags (no registry, no token; needs the repo to be public)
+#   bash server-setup.sh           use the images CI publishes to ghcr.io (needs GitHub Actions and a
+#                                  read-only token with read:packages; works with a private repo)
+#
+# Running it again in the other mode switches modes and keeps data, settings and the secret salt.
+#
+# It adds 2 GB of swap (the e2-micro has 1 GB of RAM), installs Docker from Ubuntu's own packages,
+# and starts:
+#   app      the analyzer, release APP_TAG from .env ("stable" = the newest v* tag), one analysis
+#            at a time
 #   caddy    HTTPS for logs.defytech.org, certificates from Let's Encrypt, renewed automatically
 # Cron jobs:
 #   hourly   /opt/defy/update.sh: if a newer release exists and no analysis is running, switch to it
 #   nightly  database backup at 03:15 UTC to /opt/defy/backups (last 14 kept)
 # Roll back or pin a version:  sudo /opt/defy/use-version.sh v0.2.0   (back to automatic: ... stable)
-# Safe to run again: it keeps the existing data, settings and secret salt.
 set -euo pipefail
 
+MODE=registry
+[ "${1:-}" = "--build" ] && MODE=build
 DOMAIN="${DOMAIN:-logs.defytech.org}"
-IMAGE="${IMAGE:-ghcr.io/defy-sibi/log-analyser-engine}"
+REPO="${REPO:-defy-sibi/log-analyser-engine}"
 DIR=/opt/defy
 
 echo "== 1/6 Swap (2 GB)"
@@ -26,19 +33,26 @@ if ! grep -q /swapfile <<<"$(sudo swapon --show)"; then
 fi
 echo 'vm.swappiness=10' | sudo tee /etc/sysctl.d/90-defy.conf >/dev/null && sudo sysctl -q --system
 
-echo "== 2/6 Docker (Ubuntu packages)"
+echo "== 2/6 Docker and git (Ubuntu packages)"
 sudo apt-get update -qq
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io docker-compose-v2 >/dev/null
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io docker-compose-v2 git >/dev/null
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker-buildx >/dev/null 2>&1 || true  # faster builds if available
 sudo systemctl enable --now docker >/dev/null
 
-echo "== 3/6 Log in to GitHub's container registry"
-if ! sudo test -f /root/.docker/config.json || ! sudo grep -q ghcr.io /root/.docker/config.json; then
-  read -rp "GitHub username: " GH_USER
-  read -rsp "GitHub token (classic, read:packages only; input hidden): " GH_TOKEN; echo
-  printf '%s' "$GH_TOKEN" | sudo docker login ghcr.io -u "$GH_USER" --password-stdin >/dev/null
-  unset GH_TOKEN
+echo "== 3/6 Release source: $MODE"
+if [ "$MODE" = registry ]; then
+  if ! sudo test -f /root/.docker/config.json || ! sudo grep -q ghcr.io /root/.docker/config.json; then
+    read -rp "GitHub username: " GH_USER
+    read -rsp "GitHub token (classic, read:packages only; input hidden): " GH_TOKEN; echo
+    printf '%s' "$GH_TOKEN" | sudo docker login ghcr.io -u "$GH_USER" --password-stdin >/dev/null
+    unset GH_TOKEN
+  fi
+  echo "logged in to ghcr.io"
+else
+  tags=$(git ls-remote --tags --refs "https://github.com/$REPO.git" 'v*' || true)
+  [ -n "$tags" ] || { echo "No v* tags readable at github.com/$REPO (is the repo public and tagged?)"; exit 1; }
+  echo "github.com/$REPO is readable"
 fi
-echo "logged in"
 
 echo "== 4/6 Files in $DIR"
 sudo mkdir -p "$DIR/data" "$DIR/backups" "$DIR/caddy"
@@ -49,6 +63,11 @@ if ! sudo test -f "$DIR/.env"; then
 # Defy settings. Edit, then: cd $DIR && sudo docker compose up -d
 # Release to run: "stable" follows the newest v* tag; a version (v0.2.0) pins it. Use use-version.sh.
 APP_TAG=stable
+# Managed by update.sh and server-setup.sh:
+DEPLOY_MODE=$MODE
+REPO=$REPO
+REGISTRY_IMAGE=ghcr.io/$REPO
+APP_IMAGE=none
 IP_HASH_SALT=$SALT
 MAX_RUNNING_JOBS=1
 JOB_MEMORY_MB=1200
@@ -64,10 +83,12 @@ SMTP_PASSWORD=
 EOF
   sudo chmod 600 "$DIR/.env"
 fi
-sudo tee "$DIR/compose.yaml" >/dev/null <<EOF
+sudo sed -i "s|^DEPLOY_MODE=.*|DEPLOY_MODE=$MODE|" "$DIR/.env"
+
+sudo tee "$DIR/compose.yaml" >/dev/null <<'EOF'
 services:
   app:
-    image: $IMAGE:\${APP_TAG:-stable}
+    image: ${APP_IMAGE}
     restart: unless-stopped
     env_file: .env
     volumes: ["./data:/data"]
@@ -100,28 +121,52 @@ $DOMAIN {
 }
 EOF
 
-echo "== 5/6 Start"
-cd "$DIR"
-sudo docker compose pull -q
-sudo docker compose up -d --remove-orphans
-
-echo "== 6/6 Hourly release check and nightly backup"
 sudo tee "$DIR/update.sh" >/dev/null <<'UPDATE'
 #!/usr/bin/env bash
-# Switch to a newer release of APP_TAG, but only while no analysis is running or waiting.
+# Bring the app to the release APP_TAG names ("stable" = newest v* tag), from GitHub (build mode)
+# or ghcr.io (registry mode). Switches only while no analysis is running, unless given --now.
 set -uo pipefail
 cd /opt/defy || exit 1
-log() { echo "$(date -u +%FT%TZ) $*" >> /opt/defy/update.log; }
-docker compose pull -q app || { log "pull failed"; exit 1; }
-ref=$(docker compose config --images | grep log-analyser)
-running=$(docker inspect -f '{{.Image}}' "$(docker compose ps -q app)" 2>/dev/null || echo none)
-latest=$(docker image inspect -f '{{.Id}}' "$ref" 2>/dev/null || echo none)
-[ "$running" = "$latest" ] && exit 0
-busy=$(docker compose exec -T app python -c "import json,urllib.request as u; h=json.load(u.urlopen('http://127.0.0.1:8000/api/health', timeout=5)); print(h['jobs_running']+h['jobs_waiting'])" 2>/dev/null || echo 0)
-if [ "$busy" != "0" ]; then log "new release of $ref waiting: $busy analysis(es) in progress, retry next hour"; exit 0; fi
-docker compose up -d app && log "switched to $ref ($latest)"
+cfg() { grep -E "^$1=" .env | tail -1 | cut -d= -f2-; }
+log() { echo "$(date -u +%FT%TZ) $*" | tee -a /opt/defy/update.log; }
+MODE=$(cfg DEPLOY_MODE); TAG=$(cfg APP_TAG); REPO=$(cfg REPO); REG=$(cfg REGISTRY_IMAGE)
+
+if [ "$MODE" = build ]; then
+  target=$TAG
+  if [ "$TAG" = stable ]; then
+    target=$(git ls-remote --tags --refs "https://github.com/$REPO.git" 'v*' | awk -F/ '{print $3}' | sort -V | tail -1)
+    [ -n "$target" ] || { log "no v* tags found at github.com/$REPO"; exit 1; }
+  fi
+  want="defy-logs:$target"
+  if ! docker image inspect "$want" >/dev/null 2>&1; then
+    log "building $target from github.com/$REPO (a few minutes on this server)"
+    src=$(mktemp -d)
+    if ! git -c advice.detachedHead=false clone -q --depth 1 --branch "$target" "https://github.com/$REPO.git" "$src/repo"; then
+      log "clone of $target failed"; rm -rf "$src"; exit 1
+    fi
+    if ! docker build -q -t "$want" "$src/repo" >/dev/null; then
+      log "build of $target failed"; rm -rf "$src"; exit 1
+    fi
+    rm -rf "$src"
+  fi
+else
+  want="$REG:$TAG"
+  docker pull -q "$want" >/dev/null || { log "pull of $want failed"; exit 1; }
+fi
+
+running=$(docker inspect -f '{{.Image}}' "$(docker compose ps -q app 2>/dev/null)" 2>/dev/null || echo none)
+wanted=$(docker image inspect -f '{{.Id}}' "$want")
+[ "$running" = "$wanted" ] && exit 0
+if [ "${1:-}" != "--now" ] && [ "$running" != none ]; then
+  busy=$(docker compose exec -T app python -c "import json,urllib.request as u; h=json.load(u.urlopen('http://127.0.0.1:8000/api/health', timeout=5)); print(h['jobs_running']+h['jobs_waiting'])" 2>/dev/null || echo 0)
+  if [ "$busy" != "0" ]; then log "$want ready, waiting: $busy analysis(es) in progress, retry next hour"; exit 0; fi
+fi
+sed -i "s|^APP_IMAGE=.*|APP_IMAGE=$want|" .env
+docker compose up -d app && log "switched to $want"
 docker image prune -f >/dev/null 2>&1
+exit 0
 UPDATE
+
 sudo tee "$DIR/use-version.sh" >/dev/null <<'USEVERSION'
 #!/usr/bin/env bash
 # Run a specific release now:  sudo /opt/defy/use-version.sh v0.2.0    Back to automatic:  ... stable
@@ -129,16 +174,22 @@ set -euo pipefail
 [ $# -eq 1 ] || { echo "usage: $0 <v0.2.0|stable>"; exit 1; }
 cd /opt/defy || exit 1
 sed -i "s/^APP_TAG=.*/APP_TAG=$1/" .env
-docker compose pull -q app && docker compose up -d app
-echo "$(date -u +%FT%TZ) manual switch to $1" >> /opt/defy/update.log
+/opt/defy/update.sh --now
 sleep 5
 docker compose exec -T app python -c "import json,urllib.request as u; print('now running engine', json.load(u.urlopen('http://127.0.0.1:8000/api/health', timeout=10))['engine_version'])" || true
 USEVERSION
 sudo chmod 755 "$DIR/update.sh" "$DIR/use-version.sh"
+
+echo "== 5/6 Start (build mode compiles the release here: allow 3-6 minutes)"
+sudo "$DIR/update.sh" --now
+cd "$DIR"
+sudo docker compose up -d --remove-orphans
+
+echo "== 6/6 Hourly release check and nightly backup"
 sudo tee /etc/cron.d/defy >/dev/null <<'CRON'
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-7 * * * * root /opt/defy/update.sh
+7 * * * * root /opt/defy/update.sh >/dev/null
 15 3 * * * root cd /opt/defy && docker compose exec -T app python -c "import sqlite3; s=sqlite3.connect('/data/defy.db'); d=sqlite3.connect('/data/backup.db'); s.backup(d); d.close()" && mv data/backup.db backups/defy-$(date -u +\%Y\%m\%d).db && ls -1t backups/defy-*.db | tail -n +15 | xargs -r rm -f
 CRON
 sudo chmod 644 /etc/cron.d/defy
