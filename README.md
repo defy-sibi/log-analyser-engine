@@ -64,6 +64,21 @@ units, so its level isn't judged (clipping still is). VTOL and fixed-wing logs a
 Tested on PX4 1.11 (rejected VTOL), 1.15 SITL, 1.16 hardware and 11 synthetic scenarios; a 92 MB
 `.ulg` analyses in 2.4 s.
 
+## CI (GitHub Actions)
+
+- `.github/workflows/ci.yml`: on every push to `main` and every pull request: lint, the full test
+  suite with the public real logs (downloaded once, then cached) and the calibration table. About
+  1-2 minutes a run. Skips docs-only changes and cancels an older run on the same branch. On a `v*`
+  tag it also publishes the release image (see Live server).
+- `.github/workflows/docker.yml`: only when `Dockerfile`, `.dockerignore` or `requirements.txt`
+  change (or run by hand from the Actions tab): builds the production image, starts it, analyses a
+  synthetic log end to end and fails if anything lands in the incident log. About 3 minutes.
+- `.github/dependabot.yml`: one grouped update PR a month each for Python packages, Actions and the
+  Docker base image.
+
+On a private repo this fits easily in GitHub Free's monthly Actions allowance (about 2,000 Linux
+minutes). With no payment method on file, GitHub stops runs at the limit rather than billing.
+
 ## When something breaks
 
 Everything is logged to `LOG_DIR` (default `logs/` next to the database: `data/logs/` locally,
@@ -84,6 +99,27 @@ For a real-time email, set `ALERT_EMAIL_TO` and the `SMTP_*` settings (see `.env
 app password works). At most one email per kind of problem every 15 minutes; repeats are counted in
 the next one. The one thing it can't report is the whole server being down: for that, an uptime
 check from outside is needed.
+
+## Live server (logs.defytech.org)
+
+GCP `e2-micro` (us-central1, Ubuntu 24.04, 30 GB standard disk, static IP 34.28.125.181). DNS: an `A`
+record `logs` in Hostinger's zone for defytech.org.
+
+- **Releasing:** pushing to `main` only runs the tests; nothing ships. To release, bump
+  `ENGINE_VERSION` in `engine/__init__.py`, commit, then `git tag v0.3.0 && git push origin main --tags`.
+  CI checks the tag matches `ENGINE_VERSION`, runs the tests, and publishes
+  `ghcr.io/defy-sibi/log-analyser-engine:v0.3.0` and `:stable`. Within the hour the server switches to it,
+  but never while an analysis is running (it retries the next hour). The version shows in every report's
+  footer and at `/api/health`.
+- **Rolling back:** on the server, `sudo /opt/defy/use-version.sh v0.2.0` runs that release now and pins it;
+  `sudo /opt/defy/use-version.sh stable` goes back to following releases. `/opt/defy/update.log` records
+  every switch.
+- **One-time setup:** `deploy/server-setup.sh`, run on the server (swap, Docker, registry login with a
+  read-only GitHub token, app + Caddy for HTTPS, the hourly release check and nightly database backups).
+- **On the server:** everything lives in `/opt/defy` (`compose.yaml`, `.env`, `data/` with the
+  database and `logs/`, `backups/`). `sudo docker compose logs -f app` shows the live log.
+- **Cost:** the VM and disk are in GCP's free tier; the public IPv4 is about $3.65/month. A ₹500
+  monthly budget alert ("defy monthly", trial credits excluded) emails at 70, 90 and 100%.
 
 ## Deploy (single small VM)
 

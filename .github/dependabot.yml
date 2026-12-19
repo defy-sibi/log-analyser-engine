@@ -1,0 +1,26 @@
+# Monthly, grouped dependency updates: one PR per ecosystem instead of one per package, so CI runs
+# (and Actions minutes) stay low. Security fixes still come as soon as GitHub knows about them,
+# if Dependabot security updates are switched on in the repo settings.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: monthly
+    groups:
+      python:
+        patterns: ["*"]
+    open-pull-requests-limit: 2
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: "/"
+    schedule:
+      interval: monthly

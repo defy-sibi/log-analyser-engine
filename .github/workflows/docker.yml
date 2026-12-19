@@ -1,0 +1,62 @@
+# Builds the production image and checks it starts and analyses a log.
+# Runs only when the image's inputs change (or by hand), to save minutes.
+name: docker
+
+on:
+  push:
+    branches: [main]
+    paths: ["Dockerfile", ".dockerignore", "requirements.txt", ".github/workflows/docker.yml"]
+  pull_request:
+    paths: ["Dockerfile", ".dockerignore", "requirements.txt", ".github/workflows/docker.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build
+        run: docker build -t defy-logs:ci .
+
+      - name: Start
+        run: |
+          docker run -d --name defy -p 8000:8000 \
+            -e IP_HASH_SALT=ci-only-salt-0123456789 -e RATE_LIMIT_PER_HOUR=100 defy-logs:ci
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8000/api/health && exit 0
+            sleep 1
+          done
+          echo "server did not become healthy"; exit 1
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Analyse a log end to end
+        run: |
+          pip install -q numpy==2.5.3
+          python3 -c "import sys; sys.path.insert(0, '.'); from tests.synth import make_flight; make_flight('ci.bin', {'vibration'})"
+          rid=$(curl -fsS -F "file=@ci.bin" http://127.0.0.1:8000/api/reports | python3 -c "import json,sys; print(json.load(sys.stdin)['report_id'])")
+          for i in $(seq 1 60); do
+            status=$(curl -fsS http://127.0.0.1:8000/api/reports/$rid/status | python3 -c "import json,sys; print(json.load(sys.stdin)['status'])")
+            [ "$status" = done ] && break
+            [ "$status" = failed ] && { echo "analysis failed"; exit 1; }
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8000/api/reports/$rid | python3 -c "import json,sys; r=json.load(sys.stdin); print(r['overall']); assert r['overall'] == 'warn', r['overall']"
+
+      - name: Incident log is empty
+        run: docker exec defy sh -c 'test ! -s /data/logs/incidents.log || { cat /data/logs/incidents.log; exit 1; }'
+
+      - name: Server logs
+        if: always()
+        run: docker logs defy
