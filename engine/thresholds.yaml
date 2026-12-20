@@ -28,7 +28,9 @@ vibration:
 
 gps:
   hdop_warn:         {value: 2.0,  unit: hdop,  source: ardupilot_docs}
-  sats_warn:         {value: 12,   unit: count, source: ardupilot_docs}
+  sats_warn:         {value: 12,   unit: count, source: ardupilot_docs,
+                      px4: {value: 6, source: log_param, param: EKF2_REQ_NSATS,
+                            note: "EKF2's own minimum (default 6). 12 warned on 4 of 15 healthy public PX4 flights"}}
   min_s:             {value: 5.0,  unit: s,     source: defy_starting_value}
 
 ekf:
@@ -42,7 +44,9 @@ ekf:
   leans_min_s:       {value: 2.0,  unit: s,     source: defy_starting_value}
 
 power:
-  vcc_range_warn:    {value: 0.15, unit: V,     source: ardupilot_docs}
+  vcc_range_warn:    {value: 0.15, unit: V,     source: ardupilot_docs,
+                      px4: {value: 0.5, source: defy_starting_value,
+                            note: "PX4 5 V rail swings more: 0.15 V warned on 4 of 13 healthy public flights (p90 0.4 V)"}}
   brownout_alt_m:    {value: 2.0,  unit: m,     source: defy_starting_value}
 
 attitude:
@@ -50,6 +54,8 @@ attitude:
   warn_min_s:        {value: 1.0,  unit: s,     source: defy_starting_value}
   fail_deg:          {value: 30,   unit: deg,   source: defy_starting_value}
   fail_min_s:        {value: 0.5,  unit: s,     source: defy_starting_value}
+  merge_gap_s:       {value: 0.2,  unit: s,     source: defy_starting_value,
+                      note: "join error runs only this close; 1 s merged separate spikes into false fails"}
 
 motors:
   pwm_min:           {value: 1000, unit: us,    source: log_param, param: MOT_PWM_MIN,
@@ -58,7 +64,9 @@ motors:
                       px4: {value: 2000, source: defy_starting_value, note: "parser scales PX4 outputs to 1000-2000"}}
   sat_level:         {value: 0.98, unit: ratio, source: defy_starting_value}
   sat_min_s:         {value: 1.0,  unit: s,     source: defy_starting_value}
-  imbalance:         {value: 0.10, unit: ratio, source: defy_starting_value}
+  imbalance:         {value: 0.10, unit: ratio, source: defy_starting_value,
+                      px4: {value: 0.25, source: defy_starting_value,
+                            note: "healthy public PX4 flights: median 13%, p90 25% (yaw trim between pairs)"}}
   min_steady_s:      {value: 10,   unit: s,     source: defy_starting_value}
 
 battery:

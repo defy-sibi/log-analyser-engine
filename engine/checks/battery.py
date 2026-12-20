@@ -30,6 +30,18 @@ class BatteryCheck(Check):
             logged = int(b["Cells"].max()) if "Cells" in b.columns and len(b) else 0  # PX4 states it
             if logged > 0 and 3.0 <= start_v / logged <= 4.45:  # trust it only if it fits the voltage
                 cells = logged
+            configured = next((int(v) for k in ("BAT1_N_CELLS", "BAT_N_CELLS")
+                               if (v := ctx.log.params.get(k)) and v > 0), 0)
+            if configured:
+                if not 3.0 <= start_v / configured <= 4.45:
+                    win = ctx.armed or [(float(b["t"].iloc[0]), float(b["t"].iloc[-1]))]
+                    finding = (f"Battery reading doesn't fit the configured {configured}-cell pack ({start_v:.1f} V "
+                               f"at arming = {start_v / configured:.2f} V per cell): the cell count or the voltage "
+                               "calibration is wrong, so the autopilot's battery % and low-battery failsafe can't be "
+                               "trusted. Low-voltage checks skipped.")
+                    return self.result(finding, flag(win, "warn", "battery voltage calibration"),
+                                       metrics={"start_v": (round(start_v, 2), "V"), "cells_configured": (configured, "count")})
+                cells = configured
             low = cells * cfg.value("battery.cell_low_v")
 
         flagged, notes = [], []

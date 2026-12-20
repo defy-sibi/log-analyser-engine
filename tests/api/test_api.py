@@ -55,6 +55,11 @@ def test_upload_to_report(client, synth_dir):
     assert not list(client.app_settings.upload_dir.glob("*.bin"))  # raw log deleted
     page = client.get(f"/r/{rid}")
     assert page.status_code == 200 and page.headers["x-robots-tag"] == "noindex"
+    track = client.get(f"/api/reports/{rid}/signals/map").json()["track"]
+    assert 2 <= len(track["t"]) <= 1000 and len(track["lat"]) == len(track["lon"]) == len(track["t"])
+    assert all(-90 <= v <= 90 for v in track["lat"]) and track["t"] == sorted(track["t"])
+    assert 'id="r-map"' in page.text and "data-map-tiles=" in page.text
+    assert "server.arcgisonline.com" in page.headers["content-security-policy"]
 
 
 def test_upload_errors(client, tmp_path, synth_dir):
@@ -83,6 +88,7 @@ def test_px4_upload_to_report(client, px4_dir):
     assert vib["status"] == "warn" and vib["thresholds_used"]["warn_ms2"]["source"] == "px4_flight_review"
     sig = client.get(f"/api/reports/{rid}/signals/vibration").json()
     assert sig["lines"][0]["name"] == "Vibration level (vehicle_imu_status)"
+    assert len(client.get(f"/api/reports/{rid}/signals/map").json()["track"]["t"]) >= 2
     fake = px4_dir.parent / "fake.ulg"
     fake.write_bytes(b"not a ulog")
     assert upload(client, fake).json()["error"]["code"] == "NOT_DATAFLASH"

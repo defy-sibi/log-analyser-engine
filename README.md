@@ -142,6 +142,23 @@ All limits live in `engine/thresholds.yaml`, each tagged `ardupilot_docs`, `log_
 the log's own parameters when set) or `defy_default` (our starting guess). The `defy_default` values
 need calibrating against real flights: the golden set is only 5 real logs today.
 
+**Public PX4 comparison** (`python -m scripts.compare_px4 fetch` then `run`): 200 Flight Review logs, half
+owner-rated crashed or labelled faulty, half rated Good/Great. Owner labels are opinions, not expert verdicts.
+v0.3.0 changes from it (PX4 1.10+ subset, 17 healthy / 54 problem logs): healthy logs flagged 17 -> 11,
+healthy with a fail 12 -> 9, problem logs flagged 52 -> 46, problem with a fail 39 -> 38. The remaining
+healthy fails were mostly real events (battery critical at 7%, an RC-loss test, 3 g vibration, a motor
+saturated for 19 s, a miscalibrated battery). PX4 older than 1.10 raised many more false alarms and
+gets a note in the report.
+
+- "RC lost" set from the first sample is a state (joystick, offboard, mission without a radio), not a failsafe.
+- PX4 PWM logs: motors are MAIN 1..N with N from `MAV_TYPE`, not "every busy output" (gimbals counted before).
+- PX4 thresholds: satellites from `EKF2_REQ_NSATS` (default 6, was 12), 5 V rail range 0.5 V (was 0.15),
+  motor imbalance 25% (was 10%).
+- Attitude errors only join into one window when under 0.2 s apart (was 1 s), so separate spikes don't fail.
+- GPS isn't judged when there was never a fix in flight (indoor, GPS not used).
+- Battery: when `BAT1_N_CELLS`/`BAT_N_CELLS` doesn't fit the voltage, the report warns that the cell count or
+  voltage calibration is wrong instead of judging low voltage.
+
 ## Where the build differs from the tech spec
 
 - **Signals format:** `{"lines": [{"name", "t", "y"}], "windows": [[start, end, severity]]}`, so each
@@ -155,9 +172,15 @@ need calibrating against real flights: the golden set is only 5 real logs today.
   EKF checks already report them.
 - **GPS is judged over flying time** (armed time if no flight is detected), not the whole log.
 - **Brownout is not flagged when a crash (ERR 12) is logged**, since a crash also ends the log armed.
+- **Flight map (P1, built):** the armed GPS track (3D fix only, glitches over 2 km dropped, at most 1,000
+  points, 6 decimals) is stored as plot series `map` and deleted with the report after 7 days. The spec's
+  "no GPS coordinates in v0.1" no longer holds. The report page draws it on satellite imagery
+  (`MAP_TILE_URL`, default Esri World Imagery; viewers' browsers fetch tiles from Esri), with warn/fail
+  windows highlighted and events placed by time. Not in the PDF. Empty `MAP_TILE_URL` = no basemap.
 
 ## Licences
 
 pymavlink is LGPL-3.0 (fine for a server-side service that doesn't modify it). pyulog is
 BSD-3-Clause. Plotly.js and jsPDF (the report's "Download PDF", built in the browser) are MIT.
-No AGPL dependencies. Not legal advice: check before redistributing anything.
+Map tiles: Esri World Imagery, shown with
+Esri's attribution; for commercial use, switch to a keyed ArcGIS Location Platform URL. No AGPL dependencies. Not legal advice: check before redistributing anything.

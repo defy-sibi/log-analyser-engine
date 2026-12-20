@@ -11,3 +11,4 @@ tests/golden/logs/
 .pytest_cache/
 .ruff_cache/
 .DS_Store
+tests/public/

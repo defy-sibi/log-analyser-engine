@@ -11,7 +11,7 @@ from pathlib import Path
 
 log = logging.getLogger("defy.engine")
 
-ENGINE_VERSION = "0.2.0"
+ENGINE_VERSION = "0.3.0"
 
 
 def _scaled(cb: Callable[[int], None] | None, lo: int, hi: int):
@@ -29,6 +29,7 @@ def analyse(path, on_progress: Callable[[int], None] | None = None, report_id: s
     from engine.signals import series_for
     from engine.summary import flight_summary
     from engine.thresholds import load_thresholds
+    from engine.track import flight_track
 
     cfg = load_thresholds()
     validate(cfg)
@@ -61,6 +62,9 @@ def analyse(path, on_progress: Callable[[int], None] | None = None, report_id: s
         notes=notes,
         signals={c.id: series_for(c, ctx) for c in checks if c.signals},
     )
+    track = flight_track(ctx)
+    if track:
+        report.signals["map"] = {"track": track}
     if on_progress:
         on_progress(100)
     return report

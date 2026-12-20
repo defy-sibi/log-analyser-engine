@@ -8,6 +8,7 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -20,8 +21,20 @@ from app.jobs import JobRunner
 from app.messages import message
 from app.migrate import migrate
 
-CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
-       "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+
+def build_csp(tile_url: str = "") -> str:
+    """Same-origin only, plus the map tile host when a basemap is configured (MapLibre fetches tiles and runs
+    its renderer in a blob: worker)."""
+    tiles = ""
+    if tile_url:
+        u = urlsplit(tile_url)
+        tiles = f" {u.scheme}://{u.netloc}"
+    return ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+            f"img-src 'self' data: blob:{tiles}; connect-src 'self'{tiles}; worker-src 'self' blob:; "
+            "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+
+
+CSP = build_csp()
 
 
 log = logging.getLogger("defy.web")
@@ -64,6 +77,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await runner.stop(grace_s=30)
 
     app = FastAPI(title="Defy flight log analyzer", lifespan=lifespan, docs_url=None, redoc_url=None)
+    csp = build_csp(settings.map_tile_url)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
@@ -74,7 +88,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             with observe.context(method=request.method, path=request.url.path):
                 log.exception("request failed")
             resp = JSONResponse({"error": {"code": "INTERNAL", "message": message("INTERNAL")}}, status_code=500)
-        resp.headers.setdefault("Content-Security-Policy", CSP)
+        resp.headers.setdefault("Content-Security-Policy", csp)
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")
         resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
         return resp

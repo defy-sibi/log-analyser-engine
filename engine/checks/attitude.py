@@ -11,7 +11,8 @@ class AttitudeCheck(Check):
     id = "attitude"
     title = "Attitude tracking"
     required = [("ATT",)]
-    threshold_keys = ["attitude.warn_deg", "attitude.warn_min_s", "attitude.fail_deg", "attitude.fail_min_s"]
+    threshold_keys = ["attitude.warn_deg", "attitude.warn_min_s", "attitude.fail_deg", "attitude.fail_min_s",
+                      "attitude.merge_gap_s"]
     signals = ["ATT.DesRoll", "ATT.Roll", "ATT.DesPitch", "ATT.Pitch"]
 
     def run(self, ctx: FlightContext) -> CheckResult:
@@ -27,12 +28,14 @@ class AttitudeCheck(Check):
             if des not in a.columns or axis not in a.columns:
                 continue
             err = np.abs(a[des].to_numpy() - a[axis].to_numpy())
-            fw = W.where(a["t"], (err > fail) & fly, min_duration=cfg.value("attitude.fail_min_s"))
-            ww = W.where(a["t"], (err > warn) & fly, min_duration=cfg.value("attitude.warn_min_s"))
+            gap = cfg.value("attitude.merge_gap_s")
+            fw = W.where(a["t"], (err > fail) & fly, min_duration=cfg.value("attitude.fail_min_s"), merge_gap=gap)
+            ww = W.where(a["t"], (err > warn) & fly, min_duration=cfg.value("attitude.warn_min_s"), merge_gap=gap)
             ww = [w for w in ww if not any(f[0] <= w[0] and w[1] <= f[1] for f in fw)]
             flagged += flag(fw, "fail", f"{axis.lower()} off by more than {fail:g}°")
             flagged += flag(ww, "warn", f"{axis.lower()} off by more than {warn:g}°")
             e = err[fly]
+            e = e[np.isfinite(e)]  # no setpoint logged at those samples (e.g. rate-only modes)
             if e.size:
                 metrics[f"max_err_{axis.lower()}"] = (round(float(e.max()), 1), "deg")
                 metrics[f"rms_err_{axis.lower()}"] = (round(float(np.sqrt(np.mean(e ** 2))), 2), "deg")

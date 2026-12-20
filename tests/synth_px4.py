@@ -18,7 +18,7 @@ from tests.ulogw import ULogWriter
 PX4_FAULTS = {
     "vibration", "vibration_severe", "ekf", "gps_low_sats", "brownout", "motor_failure",
     "motor_imbalance", "battery_low", "radio_failsafe", "old_firmware", "no_gps",
-    "ground_test",
+    "ground_test", "no_rc", "cell_count_wrong",
 }
 
 PX4_EXPECTED: dict[str, dict[str, str]] = {
@@ -32,6 +32,8 @@ PX4_EXPECTED: dict[str, dict[str, str]] = {
     "motor_imbalance": {"motors": "warn"},
     "battery_low": {"battery": "fail", "failsafes": "fail"},
     "radio_failsafe": {"failsafes": "fail"},
+    "no_rc": {},  # flown on a joystick: "RC lost" from the first sample is a state, not a failsafe
+    "cell_count_wrong": {"battery": "warn"},  # 4S pack, BAT1_N_CELLS set to 6
     "old_firmware": {},  # vibration level not judged before 1.13, everything else passes
     "no_gps": {"gps": "not_logged"},  # indoor flight: no GPS topic, NaN velocity/position test ratios
     "ground_test": {"attitude": "not_logged", "motors": "not_logged"},  # armed, never took off, props off
@@ -83,7 +85,7 @@ def make_px4_flight(path, faults: set[str] | None = None, *, duration: float = 3
     w.info("ver_hw", "char", "PX4_FMU_V6C")
     w.info("ver_sw_release", "uint32_t", _version(*ver))
     w.param("CA_ROTOR_COUNT", 4)
-    w.param("BAT1_N_CELLS", 4)
+    w.param("BAT1_N_CELLS", 6 if "cell_count_wrong" in faults else 4)
     _define(w)
 
     arm_t, takeoff_t = 5.0, 8.0
@@ -138,7 +140,7 @@ def make_px4_flight(path, faults: set[str] | None = None, *, duration: float = 3
         hover = 0.45 if flying else 0.0
         ctrl = [hover + rng.normal(0, 0.02) if flying else float("nan") for _ in range(4)]
         if flying and "motor_imbalance" in faults:
-            ctrl[1] *= 1.25
+            ctrl[1] *= 1.4  # well past the 25% PX4 imbalance limit
         if flying and "motor_failure" in faults and t >= fail_t:
             ctrl[0] = 1.0
         if not armed:
@@ -154,7 +156,7 @@ def make_px4_flight(path, faults: set[str] | None = None, *, duration: float = 3
                 sv = sp = float("nan")
             w.data("estimator_status", ts, vel_test_ratio=sv, pos_test_ratio=sp, hgt_test_ratio=0.15,
                    mag_test_ratio=0.1)
-            sats = 9 if ("gps_low_sats" in faults and 100 <= t < 130) else 17
+            sats = 5 if ("gps_low_sats" in faults and 100 <= t < 130) else 17  # under EKF2_REQ_NSATS (6)
             if "no_gps" not in faults:
                 w.data("vehicle_gps_position", ts, latitude_deg=12.97 + 2e-6 * max(0.0, t - 20) * (alt > 0),
                        longitude_deg=77.59, time_utc_usec=int((1_797_000_000 + t) * US), hdop=0.7,
@@ -187,7 +189,7 @@ def make_px4_flight(path, faults: set[str] | None = None, *, duration: float = 3
             nav = 5 if rc_lost else 2
             w.data("vehicle_status", ts, arming_state=2 if armed else 1, nav_state=nav, vehicle_type=1,
                    is_vtol=False, failsafe=rc_lost)
-            w.data("failsafe_flags", ts, manual_control_signal_lost=rc_lost,
+            w.data("failsafe_flags", ts, manual_control_signal_lost=rc_lost or "no_rc" in faults,
                    battery_warning=2 if ("battery_low" in faults and t >= 200) else 0,
                    fd_critical_failure=bool(crashed_t and t >= fail_t + 1),
                    fd_motor_failure=False)

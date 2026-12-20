@@ -1,6 +1,8 @@
 """When the drone was armed, flying and steady, plus the motor-to-channel map."""
 from __future__ import annotations
 
+import re
+
 import numpy as np
 
 from engine import windows as W
@@ -109,6 +111,10 @@ def build_context(log: LogData, cfg: Thresholds) -> FlightContext:
         elif not log.meta.firmware_ok:
             notes.append(f"PX4 {log.meta.firmware} is older than 1.13: its vibration metric uses other "
                          "units, so vibration levels were not judged.")
+            m = re.match(r"v?(\d+)\.(\d+)", log.meta.firmware)
+            if m and (int(m[1]), int(m[2])) < (1, 10):
+                notes.append("Checks are tuned on PX4 1.10 and newer. On older logs they raised noticeably more "
+                             "false alarms in testing, so treat failures as leads to check, not verdicts.")
     elif not log.meta.firmware_ok:
         notes.append(f"Firmware {log.meta.firmware} is older than Copter 4.0; checks may be less accurate.")
     flying = flying_windows(log, armed, cfg)

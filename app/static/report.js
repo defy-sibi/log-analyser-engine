@@ -73,6 +73,7 @@
 
     r.checks.forEach((c) => $("r-checks").append(checkCard(c, r)));
     timeline(r.events, s.duration_s);
+    flightMap(r).catch(() => { $("r-mapsec").hidden = true; });
     const exp = r.expires_at ? new Date(r.expires_at).toUTCString().slice(0, 16) : "never";
     $("r-footer").textContent = `Engine v${r.engine_version} · thresholds ${r.thresholds_version} · ` +
       `report expires ${exp} · A screening aid, not an airworthiness inspection.`;
@@ -132,6 +133,118 @@
       xaxis: { title: { text: "seconds from log start" }, range: [0, duration], zeroline: false },
       yaxis: { zeroline: false }, paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "#fff", font: { size: 11 },
     }, { displayModeBar: false, responsive: true });
+  }
+
+  // ---- Flight map: the armed GPS track, with problem stretches and events placed on it by time.
+  const MAP_COLORS = { path: "#00e5ff", halo: "#0b1b2b", warn: "#ffb020", fail: "#ff3b30",
+    takeoff: "#2ecc71", landing: "#3498db", info: "#ffffff" };
+
+  function posAt(tr, t) {
+    const n = tr.t.length;
+    if (t < tr.t[0] - 5 || t > tr.t[n - 1] + 5) return null;  // outside the armed track
+    if (t <= tr.t[0]) return [tr.lat[0], tr.lon[0]];
+    if (t >= tr.t[n - 1]) return [tr.lat[n - 1], tr.lon[n - 1]];
+    let lo = 0, hi = n - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (tr.t[mid] <= t) lo = mid; else hi = mid; }
+    const f = (t - tr.t[lo]) / ((tr.t[hi] - tr.t[lo]) || 1);
+    return [tr.lat[lo] + f * (tr.lat[hi] - tr.lat[lo]), tr.lon[lo] + f * (tr.lon[hi] - tr.lon[lo])];
+  }
+
+  function fitView(tr, node) {
+    const lats = tr.lat, lons = tr.lon;
+    const minLat = Math.min(...lats), maxLat = Math.max(...lats), minLon = Math.min(...lons), maxLon = Math.max(...lons);
+    const merc = (d) => Math.log(Math.tan(Math.PI / 4 + (d * Math.PI) / 360));
+    const w = node.clientWidth || 800, h = node.clientHeight || 420;
+    const lonSpan = Math.max((maxLon - minLon) * 1.25, 1e-6);
+    const ySpan = Math.max((merc(maxLat) - merc(minLat)) * 1.25, 1e-8);
+    // MapLibre zoom levels are based on 512 px tiles.
+    const zoom = Math.min(Math.log2((w / 512) * (360 / lonSpan)), Math.log2((h / 512) * ((2 * Math.PI) / ySpan)), 20);
+    return { center: { lat: (minLat + maxLat) / 2, lon: (minLon + maxLon) / 2 }, zoom: Math.max(zoom, 1) };
+  }
+
+  function mapStyle() {
+    const d = document.body.dataset;
+    const layers = [{ id: "bg", type: "background", paint: { "background-color": "#1b2733" } }];
+    const sources = {};
+    if (d.mapTiles) {
+      sources.base = { type: "raster", tiles: [d.mapTiles], tileSize: 256, maxzoom: Number(d.mapMaxZoom) || 18,
+        attribution: d.mapAttribution || "" };
+      layers.push({ id: "base", type: "raster", source: "base" });
+    }
+    return { version: 8, sources, layers };
+  }
+
+  async function flightMap(r) {
+    const res = await fetch(`/api/reports/${id}/signals/map`);
+    if (!res.ok) return;  // no GPS fix while armed: no map section
+    const tr = (await res.json()).track;
+    if (!tr || tr.t.length < 2) return;
+    $("r-mapsec").hidden = false;
+    const node = $("r-map");
+    const hoverPath = tr.t.map((t) => `${mmss(t)}`);
+    const traces = [
+      { type: "scattermap", mode: "lines", lat: tr.lat, lon: tr.lon, line: { width: 6, color: MAP_COLORS.halo },
+        hoverinfo: "skip", showlegend: false },
+      { type: "scattermap", mode: "lines", lat: tr.lat, lon: tr.lon, line: { width: 3, color: MAP_COLORS.path },
+        text: hoverPath, hovertemplate: "%{text}<extra>Flight path</extra>", showlegend: false },
+    ];
+
+    // Problem spots: each warn/fail window of each check, drawn over the path.
+    const spots = [];
+    r.checks.forEach((c) => c.windows.forEach((w) => {
+      if (w.severity !== "warn" && w.severity !== "fail") return;
+      const a = posAt(tr, w.start_s), b = posAt(tr, Math.max(w.end_s, w.start_s + 0.5));
+      if (!a || !b) return;
+      const lat = [a[0]], lon = [a[1]];
+      tr.t.forEach((t, i) => { if (t > w.start_s && t < w.end_s) { lat.push(tr.lat[i]); lon.push(tr.lon[i]); } });
+      lat.push(b[0]); lon.push(b[1]);
+      spots.push({ c, w, lat, lon });
+    }));
+    ["warn", "fail"].forEach((sev) => {
+      const mine = spots.filter((p) => p.w.severity === sev);
+      if (!mine.length) return;
+      const lat = [], lon = [], text = [];
+      mine.forEach((p) => {
+        const label = `${p.c.title} · ${LABEL[sev]} · ${mmss(p.w.start_s)}–${mmss(p.w.end_s)}${p.w.note ? ` · ${p.w.note}` : ""}`;
+        p.lat.forEach((v, i) => { lat.push(v); lon.push(p.lon[i]); text.push(label); });
+        lat.push(null); lon.push(null); text.push(null);
+      });
+      traces.push({ type: "scattermap", mode: "lines", lat, lon, text, connectgaps: false,
+        line: { width: 6, color: MAP_COLORS[sev] }, hovertemplate: "%{text}<extra></extra>", showlegend: false });
+    });
+
+    // Markers: takeoff, landing, then failsafes, errors, mode changes and other warn/fail events.
+    const pts = [
+      { lat: tr.lat[0], lon: tr.lon[0], color: MAP_COLORS.takeoff, size: 13, text: `Takeoff / armed · ${mmss(tr.t[0])}` },
+      { lat: tr.lat[tr.lat.length - 1], lon: tr.lon[tr.lon.length - 1], color: MAP_COLORS.landing, size: 13,
+        text: `Landing / disarmed · ${mmss(tr.t[tr.t.length - 1])}` },
+    ];
+    r.events.forEach((e) => {
+      const keep = e.kind === "failsafe" || e.kind === "error" || e.kind === "mode" || e.severity !== "info";
+      if (!keep) return;
+      const p = posAt(tr, e.t);
+      if (!p) return;
+      const color = e.severity === "fail" ? MAP_COLORS.fail : e.severity === "warn" ? MAP_COLORS.warn : MAP_COLORS.info;
+      pts.push({ lat: p[0], lon: p[1], color, size: e.kind === "mode" ? 8 : 11, text: `${mmss(e.t)} · ${e.text}` });
+    });
+    traces.push({ type: "scattermap", mode: "markers", lat: pts.map((p) => p.lat), lon: pts.map((p) => p.lon),
+      text: pts.map((p) => p.text), hovertemplate: "%{text}<extra></extra>", showlegend: false,
+      marker: { size: pts.map((p) => p.size), color: pts.map((p) => p.color), opacity: 0.95 } });
+
+    Plotly.newPlot(node, traces, {
+      margin: { l: 0, r: 0, t: 0, b: 0 }, paper_bgcolor: "rgba(0,0,0,0)", hovermode: "closest",
+      map: { style: mapStyle(), ...fitView(tr, node) },
+    }, { displayModeBar: false, responsive: true, scrollZoom: true });
+
+    const key = (cls, color, label) => el("span", { class: "key" }, el("i", { class: cls, style: `background:${color}` }), label);
+    const legend = $("r-maplegend");
+    legend.append(key("sw", MAP_COLORS.path, "Flight path"), key("dot", MAP_COLORS.takeoff, "Takeoff"),
+      key("dot", MAP_COLORS.landing, "Landing"));
+    if (spots.some((p) => p.w.severity === "warn")) legend.append(key("sw", MAP_COLORS.warn, "Warning stretch"));
+    if (spots.some((p) => p.w.severity === "fail")) legend.append(key("sw", MAP_COLORS.fail, "Failure stretch"));
+    if (pts.length > 2) legend.append(key("dot", MAP_COLORS.info, "Event (hover for details)"));
+    const d = document.body.dataset;
+    $("r-mapcredit").textContent = d.mapTiles ? (d.mapAttribution || "") : "No map background configured";
   }
 
   function feedback(c) {

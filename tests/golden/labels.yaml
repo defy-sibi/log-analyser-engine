@@ -30,6 +30,6 @@ position_setpoint_triplet.ulg:
 sample_px4_events.ulg:
   source: "github.com/PX4/pyulog test/ (BSD-3-Clause). PX4 1.15.0-dev SITL: takeoff, hold, return, land."
   problem: healthy
-  note: "Simulated GPS reports 10 satellites, so the under-12 rule warns; correct for the rule."
-  expect: {gps: warn, vibration: pass, ekf: pass, attitude: pass, failsafes: pass, motors: pass,
+  note: "Simulated GPS reports 10 satellites: above PX4's EKF2_REQ_NSATS minimum (6), so GPS passes."
+  expect: {gps: pass, vibration: pass, ekf: pass, attitude: pass, failsafes: pass, motors: pass,
            battery: pass, power: pass}

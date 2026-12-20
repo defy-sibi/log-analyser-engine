@@ -263,7 +263,25 @@ def _motors(L: _Log, params: dict[str, float]) -> tuple[pd.DataFrame | None, dic
         if key in ao.data:
             pwm = ao.data[key].astype(np.float64)
             cols[f"C{i + 1}"] = 1000 + 1000 * np.clip((pwm - lo) / max(1.0, hi - lo), 0, 1.2)
+    # PX4 mixers put a multicopter's motors on MAIN 1..N; N follows the airframe type. Later outputs are often
+    # gimbals or payload servos, so guessing from "busy" outputs would count them as motors.
+    n = _ROTORS.get(_mav_type(L, params), 0)
+    if n and all(f"C{i}" in cols for i in range(1, n + 1)):
+        return pd.DataFrame(cols), {i: i for i in range(1, n + 1)}
     return pd.DataFrame(cols), None  # motors found later from which outputs are busy in flight
+
+
+_ROTORS = {2: 4, 3: 2, 13: 6, 14: 8, 15: 3}  # MAV_TYPE: quad, coaxial, hexa, octo, tri
+
+
+def _mav_type(L: _Log, params: dict[str, float]) -> int:
+    vs = L.ds("vehicle_status")
+    for field in ("system_type", "vehicle_type_mav"):
+        if vs is not None and field in vs.data and len(vs.data[field]):
+            v = int(vs.data[field][0])
+            if v in _ROTORS:
+                return v
+    return int(params.get("MAV_TYPE", 0) or 0)
 
 
 def _battery(L: _Log) -> pd.DataFrame | None:
@@ -295,7 +313,13 @@ def _errors(L: _Log, t_arm: np.ndarray, armed: np.ndarray, ekf: pd.DataFrame | N
     """
     rows: list[tuple[float, int, int]] = []
 
-    def add(t, flag, subsys, code, clear_code: int | None = 0):
+    def add(t, flag, subsys, code, clear_code: int | None = 0, from_start_is_state: bool = False):
+        flag = np.asarray(flag, bool)
+        if from_start_is_state and flag.size and flag[0]:
+            # Set from the first sample: no radio in use this flight (joystick, offboard, mission without RC),
+            # so only a later loss after a link was seen counts.
+            seen = np.flatnonzero(~flag)
+            flag = np.zeros_like(flag) if seen.size == 0 else np.where(np.arange(flag.size) < seen[0], False, flag)
         on, off = _edges(t, flag)
         on = on[_armed_at(t_arm, armed, on)]
         rows.extend((float(x), subsys, code) for x in on)
@@ -314,13 +338,14 @@ def _errors(L: _Log, t_arm: np.ndarray, armed: np.ndarray, ekf: pd.DataFrame | N
             ("fd_esc_arming_failure", 101, 16), ("fd_imbalanced_prop", 101, 64), ("fd_motor_failure", 101, 128),
         ):
             if field in ff.data:
-                add(t, ff.data[field] > 0, subsys, code, None if subsys in (12, 101) else 0)
+                add(t, ff.data[field] > 0, subsys, code, None if subsys in (12, 101) else 0,
+                    from_start_is_state=field == "manual_control_signal_lost")
         if "battery_warning" in ff.data:
             add(t, ff.data["battery_warning"] >= 2, 6, 1)
     elif vs is not None:
         t = L.t(vs)
         if "rc_signal_lost" in vs.data:
-            add(t, vs.data["rc_signal_lost"] > 0, 5, 1)
+            add(t, vs.data["rc_signal_lost"] > 0, 5, 1, from_start_is_state=True)
         fd = L.ds("failure_detector_status")
         if fd is not None and "fd_roll" in fd.data:
             tf = L.t(fd)
@@ -460,11 +485,12 @@ def parse_ulog(path: Path, on_progress: Callable[[int], None] | None = None) -> 
         on_progress(100)
 
     labels = dict(LABELS)
+    src = "actuator_motors" if L.ds("actuator_motors") is not None else "actuator_outputs"
     for c in (motors.columns if motors is not None else []):
         if c != "t":
-            n = c[1:]
-            labels[f"RCOU.{c}"] = (f"Motor {n} (actuator_motors, scaled 1000-2000)" if motor_map
-                                   else f"Output {n} (actuator_outputs, scaled 1000-2000)")
+            n = int(c[1:])
+            kind = "Motor" if motor_map and n in motor_map else "Output"
+            labels[f"RCOU.{c}"] = f"{kind} {n} ({src}, scaled 1000-2000)"
     meta = LogMeta(
         vehicle="PX4 multicopter",
         firmware=version,

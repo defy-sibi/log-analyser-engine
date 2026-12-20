@@ -23,7 +23,10 @@ def landing(request: Request):
 
 @router.get("/r/{report_id}", response_class=HTMLResponse)
 def report_page(request: Request, report_id: str):
-    resp = templates.TemplateResponse(request, "report.html", {"report_id": report_id, "version": ENGINE_VERSION})
+    s = request.app.state.settings
+    resp = templates.TemplateResponse(request, "report.html", {
+        "report_id": report_id, "version": ENGINE_VERSION, "map_tiles": s.map_tile_url,
+        "map_attribution": s.map_attribution, "map_max_zoom": s.map_max_zoom})
     resp.headers["X-Robots-Tag"] = "noindex"
     resp.headers["Referrer-Policy"] = "no-referrer"
     return resp

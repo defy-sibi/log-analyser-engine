@@ -25,6 +25,12 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     llm_enabled: bool = False
     feedback_enabled: bool = False  # R9: dropped from the PRD user flow, kept switchable
+    # Flight map background: an XYZ raster tile URL ({z}/{y}/{x} or {z}/{x}/{y}). Empty = no basemap, and then
+    # nothing about the flight leaves our server. Viewers' browsers fetch tiles from this host directly.
+    map_tile_url: str = ("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/"
+                         "{z}/{y}/{x}")
+    map_attribution: str = "Imagery © Esri, Maxar, Earthstar Geographics, and the GIS User Community"
+    map_max_zoom: int = 18
     job_inline: bool = False  # tests only: run jobs in-process
     # Observability (app/observe.py). LOG_DIR defaults to a "logs" folder next to the database.
     log_dir: Path | None = None

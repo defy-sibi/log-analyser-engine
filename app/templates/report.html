@@ -7,7 +7,7 @@
   <title>Flight report · Defy</title>
   <link rel="stylesheet" href="/static/styles.css">
 </head>
-<body data-report-id="{{ report_id }}">
+<body data-report-id="{{ report_id }}" data-map-tiles="{{ map_tiles }}" data-map-attribution="{{ map_attribution }}" data-map-max-zoom="{{ map_max_zoom }}">
   <header class="bar"><span class="stripe"></span><a class="brand" href="/" style="color:#fff;text-decoration:none">DEFY</a><span class="tag">Flight log analyzer</span></header>
   <main class="wrap">
     <section id="progress" class="progress">
@@ -31,6 +31,12 @@
       </div>
       <div id="r-notes"></div>
       <div class="stats" id="r-stats"></div>
+
+      <section id="r-mapsec" hidden>
+        <h2>Flight map</h2>
+        <div id="r-map" class="plot map"></div>
+        <div class="maplegend small"><span id="r-maplegend"></span><span id="r-mapcredit" class="credit"></span></div>
+      </section>
 
       <h2>Health checks</h2>
       <div class="checks" id="r-checks"></div>

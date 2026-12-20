@@ -18,8 +18,11 @@ class GpsCheck(Check):
         cfg = ctx.cfg
         g = primary(ctx.table("GPS"), "I")
         armed = W.mask(g["t"], ctx.flying or ctx.armed)  # in the air if it flew, else while armed
-        hdop_lim, sats_lim, min_s = (cfg.value("gps.hdop_warn"), cfg.value("gps.sats_warn"),
-                                     cfg.value("gps.min_s"))
+        sats_used = cfg.resolve("gps.sats_warn", ctx.log.params)
+        hdop_lim, sats_lim, min_s = cfg.value("gps.hdop_warn"), sats_used.value, cfg.value("gps.min_s")
+        if "Status" in g.columns and armed.any() and not (g["Status"][armed] >= 3).any():
+            return self.not_logged("No GPS fix at any point in the flight (indoor, or GPS not used), so GPS "
+                                   "quality wasn't judged")
         flagged, notes = [], []
         if "HDop" in g.columns:
             ws = W.where(g["t"], (g["HDop"] > hdop_lim) & armed, min_duration=min_s)
@@ -62,5 +65,5 @@ class GpsCheck(Check):
             finding = ("Healthy: " + " and ".join(parts)) if parts else "GPS healthy"
         else:
             finding = "No GPS data while armed"
-        used = {k.split(".")[1]: cfg.get(k) for k in ("gps.hdop_warn", "gps.sats_warn")}
+        used = {"hdop_warn": cfg.get("gps.hdop_warn"), "sats_warn": sats_used}
         return self.result(finding, flagged, metrics=metrics, used=used)
