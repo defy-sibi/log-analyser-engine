@@ -13,12 +13,17 @@
     <p class="lede">Upload an ArduPilot Copter log (<code>.bin</code>) or a PX4 multicopter log (<code>.ulg</code>). In about a minute you get a pass, warn or
       fail on eight health checks, the signals behind each one, and a timeline of every error and mode change.</p>
 
-    <form id="upload" enctype="multipart/form-data">
+    <form id="upload" enctype="multipart/form-data" data-max-mb="{{ max_mb }}">
       <label class="drop" id="drop" tabindex="0">
         <input type="file" id="file" name="file" accept=".bin,.BIN,.ulg,.ULG" hidden>
         <strong>Drop your .bin or .ulg log here</strong>
         <span>or click to choose a file · up to {{ max_mb }} MB · ArduCopter 4.x or PX4 1.13+</span>
       </label>
+      <div id="up" class="upload" hidden>
+        <div class="meter" role="progressbar" aria-label="Upload progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="up-bar"></i></div>
+        <div class="uprow"><span id="up-text" class="small" aria-live="polite"></span>
+          <button type="button" id="up-cancel" class="linkbtn">Cancel</button></div>
+      </div>
       <div id="err" class="errbox" role="alert" hidden></div>
       <p class="note">Your raw log is deleted as soon as it has been analysed. The report is kept for
         {{ ttl_days }} days and can be opened by anyone with its link.

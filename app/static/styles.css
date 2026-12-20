@@ -80,3 +80,11 @@ footer { margin-top: 40px; font-size: 12px; color: var(--ink-2); border-top: 1px
 .maplegend .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; border: 1px solid #fff; }
 .maplegend .credit { color: #8a96a3; }
 @media (max-width: 640px) { .plot.map { height: 320px; } }
+
+/* Upload progress */
+.upload { margin-top: 14px; }
+.upload .meter { margin: 0 0 6px; }
+.upload .uprow { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--ink-2); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
+.drop.busy { pointer-events: none; opacity: .6; }
+.drop.busy span { visibility: hidden; }
