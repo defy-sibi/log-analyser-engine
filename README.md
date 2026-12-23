@@ -79,6 +79,22 @@ Tested on PX4 1.11 (rejected VTOL), 1.15 SITL, 1.16 hardware and 11 synthetic sc
 On a private repo this fits easily in GitHub Free's monthly Actions allowance (about 2,000 Linux
 minutes). With no payment method on file, GitHub stops runs at the limit rather than billing.
 
+## Paywall
+
+Upload and the overall verdict are free; one payment unlocks that report's findings, charts, map, timeline and PDF for
+anyone with its link. The server withholds the locked data, so it can't be read from the browser. Logs that fail to
+analyse are never charged, and reports made before the paywall was switched on stay open.
+
+- **Switch on (India):** set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `PUBLIC_BASE_URL`, then restart. Blank keys
+  switch it off. Start with test keys. In the Razorpay dashboard, make sure payment capture is automatic.
+- **Price:** `REPORT_PRICE`, in rupees with Razorpay.
+- **Flow:** `app/payments.py` creates a Razorpay payment link that lasts 30 minutes and asks Razorpay whether it was
+  paid when the buyer returns, whenever the locked report is opened, and hourly. There are no webhooks.
+- **Refunds:** issue them in the provider's dashboard. The report stays open until it expires.
+- **Records:** the `payments` table keeps the order and payment ids after the report itself has expired.
+- **Tax:** the provider doesn't charge or file GST; that's on the seller.
+- **Outside India:** `app/paypal.py` works the same way through PayPal. Only one provider can be on at a time.
+
 ## When something breaks
 
 Everything is logged to `LOG_DIR` (default `logs/` next to the database: `data/logs/` locally,

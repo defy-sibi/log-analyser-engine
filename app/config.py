@@ -1,10 +1,12 @@
 """Service settings, loaded once from the environment (and .env when present)."""
 from __future__ import annotations
 
+from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -31,6 +33,15 @@ class Settings(BaseSettings):
                          "{z}/{y}/{x}")
     map_attribution: str = "Imagery © Esri, Maxar, Earthstar Geographics, and the GIS User Community"
     map_max_zoom: int = 18
+    # Paywall (app/payments.py): on when one provider's two values are set, otherwise every report is free.
+    razorpay_key_id: str = ""  # India: UPI, cards, netbanking, in INR
+    razorpay_key_secret: str = Field(default="", repr=False)
+    paypal_env: Literal["sandbox", "live"] = "sandbox"
+    paypal_client_id: str = ""
+    paypal_client_secret: str = Field(default="", repr=False)
+    report_price: str = "99"
+    report_currency: str = "INR"
+    public_base_url: str = ""  # where buyers are sent back to, e.g. https://logs.defytech.org
     job_inline: bool = False  # tests only: run jobs in-process
     # Observability (app/observe.py). LOG_DIR defaults to a "logs" folder next to the database.
     log_dir: Path | None = None
@@ -40,6 +51,39 @@ class Settings(BaseSettings):
     smtp_user: str = ""
     smtp_password: str = ""
     alert_email_from: str = ""
+
+    @model_validator(mode="after")
+    def _check_paywall(self):
+        if bool(self.razorpay_key_id) != bool(self.razorpay_key_secret):
+            raise ValueError("set both RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET, or neither")
+        if bool(self.paypal_client_id) != bool(self.paypal_client_secret):
+            raise ValueError("set both PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET, or neither")
+        if self.razorpay_key_id and self.paypal_client_id:
+            raise ValueError("set up Razorpay or PayPal, not both")
+        if self.paywall:
+            self.public_base_url = self.public_base_url.rstrip("/")
+            if not self.public_base_url.startswith(("https://", "http://127.0.0.1", "http://localhost")):
+                raise ValueError("PUBLIC_BASE_URL must be this site's https:// address when the paywall is on")
+            try:
+                price = Decimal(self.report_price)
+                ok = price >= 1 and price == round(price, 2)
+            except InvalidOperation:
+                ok = False
+            if not ok:
+                raise ValueError("REPORT_PRICE must be 1 or more with at most 2 decimals, like 99")
+            if self.razorpay_key_id and self.report_currency != "INR":
+                raise ValueError("REPORT_CURRENCY must be INR with Razorpay")
+            if self.paypal_client_id and self.report_currency == "INR":
+                raise ValueError("PayPal doesn't take INR: set REPORT_CURRENCY and REPORT_PRICE, e.g. USD and 5.00")
+        return self
+
+    @property
+    def paywall(self) -> bool:
+        return bool(self.razorpay_key_id or self.paypal_client_id)
+
+    @property
+    def price_label(self) -> str:
+        return {"INR": "₹", "USD": "$"}.get(self.report_currency, f"{self.report_currency} ") + self.report_price
 
     @property
     def resolved_log_dir(self) -> Path:

@@ -9,7 +9,8 @@ from fastapi import APIRouter, File, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from app import repo
+from app import payments, repo
+from app.gateway import PaymentError
 from app.messages import message
 from app.ratelimit import allow_upload, hash_ip
 from app.uploads import UploadError, save_upload
@@ -26,6 +27,11 @@ def error(code: str, status: int, headers: dict | None = None, **kw) -> JSONResp
 
 def _engine(request: Request):
     return request.app.state.engine
+
+
+def is_locked(request: Request, row) -> bool:
+    s = request.app.state.settings
+    return bool(s.paywall and row.locked and row.id != s.sample_report_id)
 
 
 @router.post("/reports", status_code=202)
@@ -49,7 +55,7 @@ async def upload(request: Request, file: UploadFile | None = File(default=None))
     at = repo.now()
     with _engine(request).begin() as c:
         repo.record_upload(c, ip_hash, at)
-        repo.create_report(c, report_id, file.filename, size, at)
+        repo.create_report(c, report_id, file.filename, size, at, locked=s.paywall)
     await runner.submit(runner.spec(report_id, path, repo.iso(at), size, file.filename or ""))
     return JSONResponse(
         {"report_id": report_id, "status_url": f"/api/reports/{report_id}/status",
@@ -75,9 +81,28 @@ def report(request: Request, report_id: str):
             return error("NOT_FOUND", 404)
         if row.status != "done":
             return error("NOT_READY", 409)
+        pay = repo.latest_payment(c, report_id) if is_locked(request, row) else None
+    s = request.app.state.settings
+    if pay and pay.status in ("created", "pending"):  # they may have paid without coming back
+        try:
+            payments.settle(_engine(request), s, request.app.state.provider, report_id, pay.order_id)
+        except PaymentError:
+            log.exception("couldn't check a payment")
+    with _engine(request).begin() as c:
+        row = repo.get_status(c, report_id)
+        if row is None:
+            return error("NOT_FOUND", 404)
+        if is_locked(request, row):
+            pay = repo.latest_payment(c, report_id)
+            return JSONResponse(
+                {"locked": True, "report_id": report_id, "file_name": row.file_name, "overall": row.overall,
+                 "expires_at": row.expires_at, "price": s.price_label,
+                 "pay_on": request.app.state.provider.name, "pay_methods": request.app.state.provider.methods,
+                 "payment_pending": bool(pay and pay.status == "pending")},
+                headers={**REPORT_HEADERS, "Cache-Control": "no-store"})
         body = repo.get_body(c, report_id)
     body.update(report_id=report_id, file_name=row.file_name, created_at=row.created_at,
-                expires_at=row.expires_at, feedback_enabled=request.app.state.settings.feedback_enabled)
+                expires_at=row.expires_at, feedback_enabled=s.feedback_enabled)
     return JSONResponse(body, headers={**REPORT_HEADERS, "Cache-Control": "private, max-age=3600"})
 
 
@@ -89,10 +114,35 @@ def signals(request: Request, report_id: str, check_id: str):
             return error("NOT_FOUND", 404)
         if row.status != "done":
             return error("NOT_READY", 409)
+        if is_locked(request, row):
+            return error("LOCKED", 402)
         series = repo.get_signals(c, report_id, check_id)
     if series is None:
         return error("UNKNOWN_CHECK", 404)
     return JSONResponse(series, headers={**REPORT_HEADERS, "Cache-Control": "private, max-age=3600"})
+
+
+@router.post("/reports/{report_id}/checkout")
+def checkout(request: Request, report_id: str):
+    """Where to send the buyer next: the payment page, or back to the report if it is already open."""
+    with _engine(request).begin() as c:
+        row = repo.get_status(c, report_id)
+    if row is None:
+        return error("NOT_FOUND", 404)
+    if row.status != "done":
+        return error("NOT_READY", 409)
+    url = f"/r/{report_id}"
+    if is_locked(request, row):
+        try:
+            outcome, pay_url = payments.start(_engine(request), request.app.state.settings,
+                                                  request.app.state.provider, report_id)
+        except PaymentError:
+            log.exception("couldn't start a payment")
+            return error("PAYMENT_UNAVAILABLE", 502)
+        if outcome == "pending":
+            return error("PAYMENT_PENDING", 409)
+        url = pay_url or url
+    return JSONResponse({"url": url}, headers={**REPORT_HEADERS, "Cache-Control": "no-store"})
 
 
 class FeedbackIn(BaseModel):
@@ -112,6 +162,8 @@ def feedback(request: Request, report_id: str, fb: FeedbackIn):
         body = repo.get_body(c, report_id) if row is not None and row.status == "done" else None
         if body is None:
             return error("NOT_FOUND", 404)
+        if is_locked(request, row):
+            return error("LOCKED", 402)
         check = next((x for x in body["checks"] if x["id"] == fb.check_id), None)
         if check is None:
             return error("UNKNOWN_CHECK", 404)

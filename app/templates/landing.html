@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Defy flight log analyzer</title>
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/styles.css?v={{ version }}">
 </head>
 <body>
   <header class="bar"><span class="stripe"></span><span class="brand">DEFY</span><span class="tag">Flight log analyzer</span></header>
@@ -28,6 +28,9 @@
       <p class="note">Your raw log is deleted as soon as it has been analysed. The report is kept for
         {{ ttl_days }} days and can be opened by anyone with its link.
         {% if has_sample %}<a href="/sample">See a sample report.</a>{% endif %}</p>
+      {% if price %}<p class="note"><strong>Free:</strong> the overall pass, warn or fail.
+        <strong>{{ price }} per report:</strong> every finding, the charts, flight map, timeline and PDF. You only pay
+        after your log has been analysed.</p>{% endif %}
     </form>
 
     <div class="facts">
@@ -38,6 +41,6 @@
     </div>
     <footer>Defy · engine v{{ version }} · A screening aid, not an airworthiness inspection.</footer>
   </main>
-  <script src="/static/landing.js"></script>
+  <script src="/static/landing.js?v={{ version }}"></script>
 </body>
 </html>

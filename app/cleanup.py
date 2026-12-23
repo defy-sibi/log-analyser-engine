@@ -1,9 +1,10 @@
-"""Hourly: delete expired reports and stray uploads."""
+"""Hourly: catch up on payments, delete expired reports and stray uploads."""
 from __future__ import annotations
 
 import asyncio
 import logging
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 from sqlalchemy import Engine
@@ -46,8 +47,14 @@ def check_disk(path: Path) -> None:
                                            "free_pct": round(100 * usage.free / usage.total, 1)})
 
 
-async def loop(upload_dir: Path, engine: Engine, every_s: float = 3600) -> None:
+async def loop(upload_dir: Path, engine: Engine, settle_payments: Callable[[], None] | None = None,
+               every_s: float = 3600) -> None:
     while True:
+        if settle_payments:
+            try:
+                await asyncio.to_thread(settle_payments)
+            except Exception:  # noqa: BLE001
+                log.exception("payment check failed")
         try:
             reports, files = await asyncio.to_thread(run_once, upload_dir, engine)
             if reports or files:

@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -14,7 +15,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import api, cleanup, observe, pages, repo
+from app import api, cleanup, observe, pages, payments, repo
 from app.config import Settings, get_settings
 from app.db import get_engine
 from app.jobs import JobRunner
@@ -62,14 +63,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             validate(load_thresholds())  # 5
             runner = JobRunner(settings)
             app.state.settings, app.state.engine, app.state.runner = settings, engine, runner
+            app.state.provider = pay = payments.provider(settings)
             await runner.start()  # 6
         except Exception:
             log.critical("startup failed", exc_info=True)
             observe.flush_alerts()
             raise
         log.info("started", extra={"log_dir": str(settings.resolved_log_dir),
+                                   "paywall": pay.name if pay else "off",
                                    "alerts": "email" if settings.obs_config().alert else "file only"})
-        sweeper = asyncio.create_task(cleanup.loop(settings.upload_dir, engine))
+        sweeper = asyncio.create_task(cleanup.loop(
+            settings.upload_dir, engine, partial(payments.settle_open, engine, settings, pay) if pay else None))
         try:
             yield
         finally:

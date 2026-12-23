@@ -75,6 +75,12 @@ MAX_UPLOAD_MB=100
 RATE_LIMIT_PER_HOUR=10
 # Caddy is the only thing that can reach the app, so trust its forwarded client IP.
 FORWARDED_ALLOW_IPS=*
+# Paywall, off until both Razorpay values are set (see .env.example in the repo):
+RAZORPAY_KEY_ID=
+RAZORPAY_KEY_SECRET=
+REPORT_PRICE=99
+REPORT_CURRENCY=INR
+PUBLIC_BASE_URL=https://$DOMAIN
 # Optional email alerts (see .env.example in the repo):
 ALERT_EMAIL_TO=
 SMTP_HOST=

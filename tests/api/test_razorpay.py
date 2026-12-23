@@ -1,0 +1,180 @@
+"""The Razorpay paywall. Unlike PayPal, the buyer has already been charged when they come back."""
+from __future__ import annotations
+
+import time
+from datetime import timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+
+from app import payments, razorpay, repo
+from app.cleanup import run_once
+from app.config import Settings
+from app.main import create_app
+from tests.api.test_api import upload, wait_done
+from tests.fake_razorpay import KEY, SECRET, FakeRazorpay
+
+SITE = "https://logs.example.test"
+
+
+def settings(tmp_path, **kw):
+    return Settings(**{"database_url": f"sqlite:///{tmp_path}/t.db", "upload_dir": tmp_path / "up",
+                       "ip_hash_salt": "x" * 20, "job_inline": True, "razorpay_key_id": KEY,
+                       "razorpay_key_secret": SECRET, "public_base_url": SITE, **kw})
+
+
+@pytest.fixture()
+def rz(monkeypatch):
+    fake = FakeRazorpay()
+    monkeypatch.setattr(razorpay, "HOST", fake.url)
+    yield fake
+    fake.close()
+
+
+@pytest.fixture()
+def client(tmp_path, rz):
+    with TestClient(create_app(settings(tmp_path)), follow_redirects=False) as c:
+        yield c
+
+
+@pytest.fixture()
+def rid(client, synth_dir):
+    r = upload(client, synth_dir / "vibration.bin").json()["report_id"]
+    assert wait_done(client, r)["status"] == "done"
+    return r
+
+
+def report(client, rid):
+    return client.get(f"/api/reports/{rid}").json()
+
+
+def checkout(client, rid):
+    return client.post(f"/api/reports/{rid}/checkout")
+
+
+def come_back(client, url):
+    r = client.get(url.removeprefix(SITE))
+    assert r.status_code == 303
+    return r.headers["location"]
+
+
+def sweep(client):
+    payments.settle_open(client.app.state.engine, client.app.state.settings, client.app.state.provider)
+
+
+def set_expiry(client, rid, at):
+    with client.app.state.engine.begin() as c:
+        c.execute(text("UPDATE reports SET expires_at = :e WHERE id = :id"), {"e": repo.iso(at), "id": rid})
+
+
+def test_pay_unlocks(client, rz, rid):
+    locked = report(client, rid)
+    assert locked["locked"] and locked["price"] == "₹99" and locked["pay_on"] == "Razorpay" and "UPI" in locked["pay_methods"]
+    assert client.get(f"/api/reports/{rid}/signals/map").status_code == 402
+    assert "₹99 per report" in client.get("/").text
+    assert checkout(client, rid).json()["url"] == f"{rz.url}/pay/plink_1"
+    link = rz.links["plink_1"]
+    assert (link["amount"], link["currency"], link["accept_partial"]) == (9900, "INR", False)
+    assert link["expire_by"] <= time.time() + 30 * 60 and link["callback_url"] == f"{SITE}/r/{rid}/paid"
+    assert come_back(client, rz.pay("plink_1")) == f"/r/{rid}"
+    assert "checks" in report(client, rid) and client.get(f"/api/reports/{rid}/signals/map").status_code == 200
+    with client.app.state.engine.begin() as c:
+        p = repo.latest_payment(c, rid)
+    assert (p.status, p.capture_id, p.amount, p.currency) == ("paid", "pay_plink_1", "99", "INR")
+    assert checkout(client, rid).json()["url"] == f"/r/{rid}" and len(rz.links) == 1
+
+
+def test_paid_then_closed_the_tab(client, rz, rid):
+    checkout(client, rid)
+    rz.pay("plink_1")
+    assert "checks" in report(client, rid)  # just opening the report is enough
+
+
+def test_paid_and_never_came_back(client, rz, rid):
+    checkout(client, rid)
+    rz.pay("plink_1")
+    sweep(client)
+    with client.app.state.engine.begin() as c:
+        assert repo.get_status(c, rid).locked == 0
+
+
+def test_report_outlives_the_payment(client, rz, rid, tmp_path):
+    set_expiry(client, rid, repo.now() + timedelta(minutes=2))
+    checkout(client, rid)
+    rz.pay("plink_1")
+    with client.app.state.engine.begin() as c:
+        assert repo.get_status(c, rid).expires_at > repo.iso(repo.now() + timedelta(hours=23))
+    run_once(tmp_path / "up", client.app.state.engine)
+    body = report(client, rid)
+    assert "checks" in body and body["expires_at"] > repo.iso(repo.now() + timedelta(days=6))
+
+
+def test_only_one_link_can_be_open(client, rz, rid):
+    assert checkout(client, rid).json() == checkout(client, rid).json() and len(rz.links) == 1
+    rz.links["plink_1"]["status"] = "expired"
+    assert checkout(client, rid).json()["url"].endswith("plink_2")
+
+
+def test_forged_return_unlocks_nothing(client, rz, rid):
+    checkout(client, rid)
+    fake = (f"/r/{rid}/paid?razorpay_payment_link_id=plink_1&razorpay_payment_link_status=paid&razorpay_payment_id=pay_x"
+            "&razorpay_payment_link_reference_id=x&razorpay_signature=")
+    for sig in ("0" * 64, "", "%C3%A9"):
+        assert come_back(client, fake + sig).endswith("?payment=unpaid")
+    assert report(client, rid)["locked"] and not report(client, rid)["payment_pending"]
+
+
+def test_another_reports_payment_is_refused(client, rz, rid, synth_dir):
+    other = upload(client, synth_dir / "healthy.bin").json()["report_id"]
+    wait_done(client, other)
+    checkout(client, rid)
+    back = rz.pay("plink_1").replace(f"/r/{rid}/", f"/r/{other}/")
+    assert come_back(client, back).endswith("?payment=unpaid") and report(client, other)["locked"]
+
+
+def test_capture_lags_behind(client, rz, rid):
+    checkout(client, rid)
+    back = rz.pay("plink_1", captured=False)
+    assert come_back(client, back).endswith("?payment=pending")
+    assert report(client, rid)["payment_pending"] and checkout(client, rid).status_code == 409
+    rz.pay("plink_1")
+    assert "checks" in report(client, rid)
+
+
+def test_wrong_amount_stays_locked(client, rz, rid):
+    checkout(client, rid)
+    back = rz.pay("plink_1")
+    rz.links["plink_1"]["amount_paid"] = 100
+    assert come_back(client, back).endswith("?payment=pending") and report(client, rid)["locked"]
+
+
+def test_razorpay_down(client, rz, rid):
+    checkout(client, rid)
+    back = rz.pay("plink_1")
+    rz.down = True
+    assert come_back(client, back).endswith("?payment=unknown")
+    assert report(client, rid)["locked"]  # the page still loads
+    again = checkout(client, rid)
+    assert again.status_code == 502 and again.json()["error"]["code"] == "PAYMENT_UNAVAILABLE" and len(rz.links) == 1
+    sweep(client)
+    rz.down = False
+    assert "checks" in report(client, rid)
+
+
+def test_switching_from_test_to_live_keys(client, rz, rid):
+    checkout(client, rid)
+    rz.links["plink_live"] = rz.links.pop("plink_1")
+    assert checkout(client, rid).json()["url"].endswith("plink_2")
+
+
+@pytest.mark.parametrize("bad", [{"razorpay_key_secret": ""}, {"report_currency": "USD"}, {"report_price": "0.5"},
+                                 {"report_price": "99.999"}, {"public_base_url": ""},
+                                 {"paypal_client_id": "a", "paypal_client_secret": "b"}])
+def test_bad_settings_are_refused(tmp_path, bad):
+    with pytest.raises(ValueError):
+        settings(tmp_path, **bad)
+
+
+def test_secret_stays_out_of_logs(tmp_path):
+    assert SECRET not in repr(settings(tmp_path))

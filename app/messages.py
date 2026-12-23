@@ -14,6 +14,10 @@ MESSAGES: dict[str, str] = {
     "NOT_READY": "This report is still being prepared.",
     "FEEDBACK_DISABLED": "Feedback isn't enabled.",
     "UNKNOWN_CHECK": "That check isn't in this report.",
+    # payment
+    "LOCKED": "This report hasn't been unlocked yet.",
+    "PAYMENT_PENDING": "Your payment is still being processed. Reload this page in a few minutes.",
+    "PAYMENT_UNAVAILABLE": "We couldn't reach the payment service. Please try again in a minute.",
     # jobs
     "UNSUPPORTED_VEHICLE": "This looks like a {vehicle} log. Defy supports multicopters only, on ArduCopter or PX4.",
     "PARSE_FAILED": "We couldn't read this log. It may be corrupted.",

@@ -40,8 +40,45 @@
     const res = await fetch(`/api/reports/${id}`);
     const r = await res.json();
     if (!res.ok) return fail(r.error ? r.error.message : "Report not available.");
-    $("progress").hidden = true; $("result").hidden = false;
+    $("progress").hidden = true;
+    if (r.locked) return showLocked(r);
+    $("result").hidden = false;
     render(r);
+  }
+
+  const PAYMENT_MSG = {
+    unpaid: "The payment wasn't completed, so you haven't been charged.",
+    declined: "That payment didn't go through. Try again, or pay another way.",
+    pending: "Your payment is still being processed. Reload this page in a few minutes.",
+    unknown: "We couldn't confirm your payment yet. Reload this page in a minute before paying again.",
+  };
+
+  function showLocked(r) {
+    const pay = $("l-pay"), msg = $("l-msg");
+    const say = (text) => { msg.textContent = text; msg.hidden = !text; };
+    document.title = `${r.file_name} · Defy flight report`;
+    $("locked").hidden = false;
+    $("l-overall").classList.add(r.overall); $("l-overall").textContent = `Overall: ${LABEL[r.overall]}`;
+    $("l-file").textContent = r.file_name;
+    const label = `Unlock full report · ${r.price}`;
+    pay.textContent = label;
+    $("l-note").textContent = `One payment for this report, by ${r.pay_methods}, on ${r.pay_on}'s secure page. ` +
+      "Anyone you share the link with can then open it.";
+    const outcome = new URLSearchParams(window.location.search).get("payment");
+    if (r.payment_pending) { pay.hidden = true; say(outcome === "unknown" ? PAYMENT_MSG.unknown : PAYMENT_MSG.pending); }
+    else if (Object.hasOwn(PAYMENT_MSG, outcome || "") && outcome !== "pending") say(PAYMENT_MSG[outcome]);
+    pay.addEventListener("click", async () => {
+      pay.disabled = true; pay.textContent = `Opening ${r.pay_on}…`; say("");
+      try {
+        const res = await fetch(`/api/reports/${id}/checkout`, { method: "POST" });
+        const d = await res.json();
+        if (res.ok) { window.location.href = d.url; return; }
+        say(d.error ? d.error.message : "Couldn't start the payment. Try again.");
+      } catch (e) { say("Couldn't start the payment. Check your connection and try again."); }
+      pay.disabled = false; pay.textContent = label;
+    });
+    // Coming back from the payment page with the browser's Back button can restore this page mid-click.
+    window.addEventListener("pageshow", (e) => { if (e.persisted) window.location.reload(); });
   }
 
   function render(r) {
