@@ -11,7 +11,7 @@ from pathlib import Path
 
 log = logging.getLogger("defy.engine")
 
-ENGINE_VERSION = "0.3.1"
+ENGINE_VERSION = "0.4.0"
 
 
 def _scaled(cb: Callable[[int], None] | None, lo: int, hi: int):

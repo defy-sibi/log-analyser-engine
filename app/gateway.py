@@ -44,4 +44,4 @@ def send(method: str, url: str, data: bytes | None, headers: dict) -> dict:
         issue = (body.get("details") or [{}])[0].get("issue") or body.get("name") or err or "HTTP_ERROR"  # PayPal
         raise PaymentError(issue, e.code, f"debug id {body.get('debug_id')}") from e
     except (OSError, ValueError) as e:
-        raise PaymentError("UNREACHABLE", None, type(e).__name__) from e
+        raise PaymentError("UNREACHABLE", None, repr(e)) from e

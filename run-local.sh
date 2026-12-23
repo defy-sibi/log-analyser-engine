@@ -18,6 +18,12 @@ fi
 source .venv/bin/activate
 pip install -q -r requirements-dev.txt
 
+# Homebrew's Python can be missing its certificate list, which blocks every https call. Use the Mac's own.
+if [ -z "${SSL_CERT_FILE:-}" ] && [ -f /etc/ssl/cert.pem ] &&
+   ! python -c 'import os, ssl, sys; p = ssl.get_default_verify_paths(); sys.exit(not (p.cafile or p.capath and os.listdir(p.capath)))'; then
+  export SSL_CERT_FILE=/etc/ssl/cert.pem
+fi
+
 mkdir -p data
 if [ ! -f .env ]; then
   cat > .env <<EOF
