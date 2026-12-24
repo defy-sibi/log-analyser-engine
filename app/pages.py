@@ -24,7 +24,8 @@ POLICIES_UPDATED = "24 December 2026"  # change this whenever the wording of a p
 
 
 def seller(s) -> dict | None:
-    return {"name": s.seller_name, "gstin": s.seller_gstin, "address": s.seller_address, "email": s.seller_email,
+    """For the public pages. No GSTIN: a sole proprietor's contains their PAN, so it is only on invoices."""
+    return {"name": s.seller_name, "address": s.seller_address, "email": s.seller_email,
             "phone": s.seller_phone, "state": gst.STATES[s.seller_gstin[:2]]} if s.seller_name else None
 
 

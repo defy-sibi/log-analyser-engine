@@ -4,7 +4,6 @@
   {% if seller.phone %}<dt>Phone</dt><dd><a href="tel:{{ seller.phone | replace(' ', '') }}">{{ seller.phone }}</a></dd>{% endif %}
   <dt>Business</dt><dd>{{ seller.name }}</dd>
   <dt>Address</dt><dd>{{ seller.address }}</dd>
-  <dt>GSTIN</dt><dd>{{ seller.gstin }}</dd>
 </dl>
 <p>If it's about a payment, include the Razorpay payment ID (it starts with <code>pay_</code>) or your invoice number.
   Please don't send card or bank details.</p>

@@ -133,6 +133,7 @@ def test_policy_pages(client):
     for page in ("contact", "terms", "privacy", "refunds"):
         r = client.get(f"/{page}")
         assert r.status_code == 200 and SELLER["seller_name"] in r.text and f'href="/{page}"' in client.get("/").text
+        assert SELLER["seller_gstin"] not in r.text  # it contains a sole proprietor's PAN
     assert "₹116.82 (₹99 + 18% GST)" in client.get("/terms").text and "Maharashtra" in client.get("/terms").text
 
 

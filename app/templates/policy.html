@@ -12,7 +12,7 @@
     <h1>{{ title }}</h1>
     {% if updated %}<p class="small">Last updated {{ updated }}</p>{% endif %}
     {% include "policy_" ~ page ~ ".html" %}
-    <footer>{{ seller.name }} · GSTIN {{ seller.gstin }}{% include "_links.html" %}</footer>
+    <footer>{{ seller.name }}{% include "_links.html" %}</footer>
   </main>
 </body>
 </html>
