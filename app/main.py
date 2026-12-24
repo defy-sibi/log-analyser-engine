@@ -73,7 +73,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                                    "paywall": pay.name if pay else "off",
                                    "alerts": "email" if settings.obs_config().alert else "file only"})
         sweeper = asyncio.create_task(cleanup.loop(
-            settings.upload_dir, engine, partial(payments.settle_open, engine, settings, pay) if pay else None))
+            settings.upload_dir, engine, partial(payments.hourly, engine, settings, pay) if pay else None))
         try:
             yield
         finally:

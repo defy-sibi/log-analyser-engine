@@ -85,14 +85,21 @@ Upload and the overall verdict are free; one payment unlocks that report's findi
 anyone with its link. The server withholds the locked data, so it can't be read from the browser. Logs that fail to
 analyse are never charged, and reports made before the paywall was switched on stay open.
 
-- **Switch on (India):** set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `PUBLIC_BASE_URL`, then restart. Blank keys
+- **Switch on (India):** set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `PUBLIC_BASE_URL` and the five `SELLER_`
+  values, then restart. The app refuses to start if any are missing. Blank keys
   switch it off. Start with test keys. In the Razorpay dashboard, make sure payment capture is automatic.
-- **Price:** `REPORT_PRICE`, in rupees with Razorpay.
+- **Price:** `REPORT_PRICE`, in rupees with Razorpay, plus `GST_RATE` percent on top.
 - **Flow:** `app/payments.py` creates a Razorpay payment link that lasts 30 minutes and asks Razorpay whether it was
   paid when the buyer returns, whenever the locked report is opened, and hourly. There are no webhooks.
-- **Refunds:** issue them in the provider's dashboard. The report stays open until it expires.
+- **Refunds:** issue them in the provider's dashboard. The report stays open until it expires. With Razorpay, the hourly
+  check finds completed refunds (up to 30 days back) and issues a GST credit note for each.
 - **Records:** the `payments` table keeps the order and payment ids after the report itself has expired.
-- **Tax:** the provider doesn't charge or file GST; that's on the seller.
+- **GST invoices:** the buyer gives a state (required), and optionally a name, or a GSTIN with business name and address.
+  Paying issues a numbered invoice (`app/gst.py`), opened from the report page in the browser that paid; the link isn't
+  in the shared report. `python -m app.invoices` lists every invoice and credit note as CSV with its link. Filing GST
+  returns is on the seller, and so is keeping the records: the server's own backups only go back 14 days.
+- **Policy pages:** `/contact`, `/terms`, `/privacy` and `/refunds` appear once the `SELLER_` values are set. After
+  changing the wording, update `POLICIES_UPDATED` in `app/pages.py`.
 - **Outside India:** `app/paypal.py` works the same way through PayPal. Only one provider can be on at a time.
 
 ## When something breaks

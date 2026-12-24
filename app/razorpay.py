@@ -12,9 +12,10 @@ import json
 import secrets
 import time
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from decimal import Decimal
 
-from app.gateway import PaymentError, Result, send
+from app.gateway import PaymentError, Refund, Result, send
 
 HOST = "https://api.razorpay.com"
 LINK_LIFETIME_S = 30 * 60  # Razorpay's minimum is 15 minutes
@@ -61,6 +62,17 @@ class Razorpay:
         payment = (link.get("payments") or [{}])[-1]
         return Result("paid" if link["status"] == "paid" else "pending", payment.get("payment_id"),
                       Decimal(link["amount_paid"]) / 100, link["currency"])
+
+    def refunds(self, since: datetime) -> list[Refund]:
+        """Every completed refund on the account, including any for other things sold through it."""
+        found, skip = [], 0
+        while True:
+            page = self._call("GET", f"/v1/refunds?from={int(since.timestamp())}&count=100&skip={skip}")["items"]
+            found += [Refund(r["id"], r["payment_id"], Decimal(r["amount"]) / 100, datetime.fromtimestamp(r["created_at"], UTC))
+                      for r in page if r["status"] == "processed"]
+            if len(page) < 100:
+                return sorted(found, key=lambda r: r.at)
+            skip += 100
 
     def _call(self, method: str, path: str, body: dict | None = None) -> dict:
         return send(method, HOST + path, None if body is None else json.dumps(body).encode(), self._headers)

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{{ docs[0].number }} · Defy</title>
+  <link rel="stylesheet" href="/static/styles.css?v={{ version }}">
+</head>
+<body>
+  <header class="bar"><span class="stripe"></span><a class="brand" href="/" style="color:#fff;text-decoration:none">DEFY</a><span class="tag">Flight log analyzer</span></header>
+  <main class="wrap prose">
+    {% for d in docs %}
+    <article class="invoice">
+      <div class="summary"><h1>{{ d.title }}</h1>
+        <button type="button" class="btn" data-doc="{{ loop.index0 }}">Download PDF</button></div>
+      <dl>
+        {% for label, value in d.facts %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+      </dl>
+      <div class="tablewrap"><table class="events">
+        <thead><tr><th>Description</th><th>Amount (INR)</th></tr></thead>
+        <tbody>{% for label, amount in d.lines %}<tr><td>{{ label }}</td><td>{{ amount }}</td></tr>{% endfor %}</tbody>
+      </table></div>
+      <p class="small">{{ d.note }}</p>
+    </article>
+    {% endfor %}
+    <footer>Keep this link private: anyone who has it can see these details.{% include "_links.html" %}</footer>
+  </main>
+  <script type="application/json" id="docs">{{ docs | tojson }}</script>
+  <script src="/static/jspdf.umd.min.js"></script>
+  <script src="/static/invoice.js?v={{ version }}"></script>
+</body>
+</html>

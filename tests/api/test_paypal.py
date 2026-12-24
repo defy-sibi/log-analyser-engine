@@ -70,7 +70,7 @@ def test_locked_report_shows_only_the_verdict(client, rid):
     body = r.json()
     assert body["locked"] is True and body["overall"] == "warn" and body["price"] == "$1.07"
     assert set(body) == {"locked", "report_id", "file_name", "overall", "expires_at", "price", "payment_pending",
-                         "pay_on", "pay_methods"}
+                         "pay_on", "pay_methods", "total", "states", "policies"}
     assert r.headers["cache-control"] == "no-store"  # or the browser would show it locked after payment
     for check in ("vibration", "map"):
         s = client.get(f"/api/reports/{rid}/signals/{check}")

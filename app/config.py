@@ -9,6 +9,8 @@ from typing import Literal
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app import gst
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
@@ -39,9 +41,18 @@ class Settings(BaseSettings):
     paypal_env: Literal["sandbox", "live"] = "sandbox"
     paypal_client_id: str = ""
     paypal_client_secret: str = Field(default="", repr=False)
-    report_price: str = "99"
+    report_price: str = "99"  # before GST
     report_currency: str = "INR"
     public_base_url: str = ""  # where buyers are sent back to, e.g. https://logs.defytech.org
+    # Who sells the reports. Shown on the contact, terms, privacy and refund pages and on GST invoices. Those pages
+    # exist once these are filled in, and Razorpay payments need them.
+    seller_name: str = ""  # legal name, as on the GST certificate
+    seller_gstin: str = ""
+    seller_address: str = ""
+    seller_email: str = ""
+    seller_phone: str = ""
+    gst_rate: str = "18"  # percent, added on top of REPORT_PRICE with Razorpay
+    gst_sac: str = "998439"  # service code printed on invoices
     job_inline: bool = False  # tests only: run jobs in-process
     # Observability (app/observe.py). LOG_DIR defaults to a "logs" folder next to the database.
     log_dir: Path | None = None
@@ -60,6 +71,18 @@ class Settings(BaseSettings):
             raise ValueError("set both PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET, or neither")
         if self.razorpay_key_id and self.paypal_client_id:
             raise ValueError("set up Razorpay or PayPal, not both")
+        seller = (self.seller_name, self.seller_gstin, self.seller_address, self.seller_email, self.seller_phone)
+        if any(seller) and not all(seller):
+            raise ValueError("set all of SELLER_NAME, SELLER_GSTIN, SELLER_ADDRESS, SELLER_EMAIL and SELLER_PHONE, or none")
+        if self.seller_gstin and not gst.valid_gstin(self.seller_gstin):
+            raise ValueError("SELLER_GSTIN isn't a valid GSTIN")
+        if self.razorpay_key_id and not self.seller_gstin:
+            raise ValueError("Razorpay payments need the SELLER_ settings, for GST invoices")
+        try:
+            if not 0 < Decimal(self.gst_rate) <= 40:
+                raise ValueError("GST_RATE must be a percentage, like 18")
+        except InvalidOperation:
+            raise ValueError("GST_RATE must be a percentage, like 18") from None
         if self.paywall:
             self.public_base_url = self.public_base_url.rstrip("/")
             if not self.public_base_url.startswith(("https://", "http://127.0.0.1", "http://localhost")):
@@ -82,8 +105,23 @@ class Settings(BaseSettings):
         return bool(self.razorpay_key_id or self.paypal_client_id)
 
     @property
+    def charges_gst(self) -> bool:
+        return bool(self.razorpay_key_id)
+
+    @property
+    def report_total(self) -> str:
+        """What the buyer pays."""
+        return f"{gst.add_tax(self.report_price, self.gst_rate)[1]:.2f}" if self.charges_gst else self.report_price
+
+    def money(self, amount: str) -> str:
+        return {"INR": "₹", "USD": "$"}.get(self.report_currency, f"{self.report_currency} ") + amount
+
+    @property
     def price_label(self) -> str:
-        return {"INR": "₹", "USD": "$"}.get(self.report_currency, f"{self.report_currency} ") + self.report_price
+        """The price with its tax spelled out."""
+        if not self.charges_gst:
+            return self.money(self.report_price)
+        return f"{self.money(self.report_total)} ({self.money(self.report_price)} + {self.gst_rate}% GST)"
 
     @property
     def resolved_log_dir(self) -> Path:

@@ -16,12 +16,14 @@ from tests.api.test_api import upload, wait_done
 from tests.fake_razorpay import KEY, SECRET, FakeRazorpay
 
 SITE = "https://logs.example.test"
+SELLER = {"seller_name": "Test Drones", "seller_gstin": "27AAPFU0939F1ZV", "seller_address": "1 Test Road, Pune 411001",
+          "seller_email": "help@example.test", "seller_phone": "+91 90000 00000"}
 
 
 def settings(tmp_path, **kw):
     return Settings(**{"database_url": f"sqlite:///{tmp_path}/t.db", "upload_dir": tmp_path / "up",
                        "ip_hash_salt": "x" * 20, "job_inline": True, "razorpay_key_id": KEY,
-                       "razorpay_key_secret": SECRET, "public_base_url": SITE, **kw})
+                       "razorpay_key_secret": SECRET, "public_base_url": SITE, **SELLER, **kw})
 
 
 @pytest.fixture()
@@ -49,8 +51,8 @@ def report(client, rid):
     return client.get(f"/api/reports/{rid}").json()
 
 
-def checkout(client, rid):
-    return client.post(f"/api/reports/{rid}/checkout")
+def checkout(client, rid, **buyer):
+    return client.post(f"/api/reports/{rid}/checkout", json=buyer or {"state": "29"})
 
 
 def come_back(client, url):
@@ -60,7 +62,7 @@ def come_back(client, url):
 
 
 def sweep(client):
-    payments.settle_open(client.app.state.engine, client.app.state.settings, client.app.state.provider)
+    payments.hourly(client.app.state.engine, client.app.state.settings, client.app.state.provider)
 
 
 def set_expiry(client, rid, at):
@@ -70,18 +72,18 @@ def set_expiry(client, rid, at):
 
 def test_pay_unlocks(client, rz, rid):
     locked = report(client, rid)
-    assert locked["locked"] and locked["price"] == "₹99" and locked["pay_on"] == "Razorpay" and "UPI" in locked["pay_methods"]
+    assert locked["locked"] and locked["total"] == "₹116.82" and locked["states"]["29"] == "Karnataka" and locked["pay_on"] == "Razorpay" and "UPI" in locked["pay_methods"]
     assert client.get(f"/api/reports/{rid}/signals/map").status_code == 402
-    assert "₹99 per report" in client.get("/").text
+    assert "₹116.82 (₹99 + 18% GST) per report" in client.get("/").text
     assert checkout(client, rid).json()["url"] == f"{rz.url}/pay/plink_1"
     link = rz.links["plink_1"]
-    assert (link["amount"], link["currency"], link["accept_partial"]) == (9900, "INR", False)
+    assert (link["amount"], link["currency"], link["accept_partial"]) == (11682, "INR", False)
     assert link["expire_by"] <= time.time() + 30 * 60 and link["callback_url"] == f"{SITE}/r/{rid}/paid"
     assert come_back(client, rz.pay("plink_1")) == f"/r/{rid}"
     assert "checks" in report(client, rid) and client.get(f"/api/reports/{rid}/signals/map").status_code == 200
     with client.app.state.engine.begin() as c:
         p = repo.latest_payment(c, rid)
-    assert (p.status, p.capture_id, p.amount, p.currency) == ("paid", "pay_plink_1", "99", "INR")
+    assert (p.status, p.capture_id, p.amount, p.currency) == ("paid", "pay_plink_1", "116.82", "INR")
     assert checkout(client, rid).json()["url"] == f"/r/{rid}" and len(rz.links) == 1
 
 
@@ -111,7 +113,7 @@ def test_report_outlives_the_payment(client, rz, rid, tmp_path):
 
 
 def test_only_one_link_can_be_open(client, rz, rid):
-    assert checkout(client, rid).json() == checkout(client, rid).json() and len(rz.links) == 1
+    assert checkout(client, rid).json()["url"] == checkout(client, rid).json()["url"] and len(rz.links) == 1
     rz.links["plink_1"]["status"] = "expired"
     assert checkout(client, rid).json()["url"].endswith("plink_2")
 
@@ -170,6 +172,8 @@ def test_switching_from_test_to_live_keys(client, rz, rid):
 
 @pytest.mark.parametrize("bad", [{"razorpay_key_secret": ""}, {"report_currency": "USD"}, {"report_price": "0.5"},
                                  {"report_price": "99.999"}, {"public_base_url": ""},
+                                 {"seller_phone": ""}, dict.fromkeys(SELLER, ""), {"gst_rate": "x"}, {"gst_rate": "0"},
+                                 {"seller_gstin": "27AAPFU0939F1ZA"},
                                  {"paypal_client_id": "a", "paypal_client_secret": "b"}])
 def test_bad_settings_are_refused(tmp_path, bad):
     with pytest.raises(ValueError):

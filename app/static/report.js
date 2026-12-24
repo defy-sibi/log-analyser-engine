@@ -1,5 +1,6 @@
 (() => {
   const id = document.body.dataset.reportId;
+  const INVOICE_KEY = `invoice:${id}`;
   const $ = (s) => document.getElementById(s);
   const LABEL = { fail: "Fail", warn: "Warn", pass: "Pass", not_logged: "Not checked", error: "Error" };
   const STAGE = { queued: "Waiting for a free slot", parsing: "Reading the log", analysing: "Running the checks", done: "Done" };
@@ -60,19 +61,32 @@
     $("locked").hidden = false;
     $("l-overall").classList.add(r.overall); $("l-overall").textContent = `Overall: ${LABEL[r.overall]}`;
     $("l-file").textContent = r.file_name;
-    const label = `Unlock full report · ${r.price}`;
+    const label = `Unlock full report · ${r.total}`;
+    if (r.states) {
+      Object.entries(r.states).sort((a, b) => a[1].localeCompare(b[1]))
+        .forEach(([code, name]) => $("b-state").append(el("option", { value: code, text: name })));
+      $("l-buyer").hidden = false;
+    }
+    $("l-terms").hidden = !r.policies;
     pay.textContent = label;
-    $("l-note").textContent = `One payment for this report, by ${r.pay_methods}, on ${r.pay_on}'s secure page. ` +
+    $("l-note").textContent = `${r.price}. One payment for this report, by ${r.pay_methods}, on ${r.pay_on}'s secure page. ` +
       "Anyone you share the link with can then open it.";
     const outcome = new URLSearchParams(window.location.search).get("payment");
-    if (r.payment_pending) { pay.hidden = true; say(outcome === "unknown" ? PAYMENT_MSG.unknown : PAYMENT_MSG.pending); }
+    if (r.payment_pending) { $("l-form").hidden = true; $("l-terms").hidden = true; say(outcome === "unknown" ? PAYMENT_MSG.unknown : PAYMENT_MSG.pending); }
     else if (Object.hasOwn(PAYMENT_MSG, outcome || "") && outcome !== "pending") say(PAYMENT_MSG[outcome]);
-    pay.addEventListener("click", async () => {
+    $("l-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
       pay.disabled = true; pay.textContent = `Opening ${r.pay_on}…`; say("");
       try {
-        const res = await fetch(`/api/reports/${id}/checkout`, { method: "POST" });
+        const res = await fetch(`/api/reports/${id}/checkout`, { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ state: $("b-state").value, name: $("b-name").value, gstin: $("b-gstin").value,
+            address: $("b-address").value }) });
         const d = await res.json();
-        if (res.ok) { window.location.href = d.url; return; }
+        if (res.ok) {
+          // Only the buyer's browser learns this link: the report itself is often shared.
+          try { if (d.invoice) localStorage.setItem(INVOICE_KEY, d.invoice); } catch (e) { /* storage is blocked */ }
+          window.location.href = d.url; return;
+        }
         say(d.error ? d.error.message : "Couldn't start the payment. Try again.");
       } catch (e) { say("Couldn't start the payment. Check your connection and try again."); }
       pay.disabled = false; pay.textContent = label;
@@ -81,7 +95,14 @@
     window.addEventListener("pageshow", (e) => { if (e.persisted) window.location.reload(); });
   }
 
+  function invoiceLink() {
+    let url = null;
+    try { url = localStorage.getItem(INVOICE_KEY); } catch (e) { /* storage is blocked */ }
+    if (url) { $("r-invoice").href = url; $("r-invoice").hidden = false; }
+  }
+
   function render(r) {
+    invoiceLink();
     const s = r.summary;
     document.title = `${r.file_name} · Defy flight report`;
     $("r-title").textContent = `${s.vehicle} ${s.firmware}`;

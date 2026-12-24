@@ -5,6 +5,7 @@ import json
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -26,6 +27,14 @@ class Result:
     payment_id: str | None = None
     amount: Decimal | None = None
     currency: str | None = None
+
+
+@dataclass
+class Refund:
+    refund_id: str
+    payment_id: str
+    amount: Decimal
+    at: datetime
 
 
 def send(method: str, url: str, data: bytes | None, headers: dict) -> dict:

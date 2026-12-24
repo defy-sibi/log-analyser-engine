@@ -9,7 +9,7 @@ from fastapi import APIRouter, File, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from app import payments, repo
+from app import gst, payments, repo
 from app.gateway import PaymentError
 from app.messages import message
 from app.ratelimit import allow_upload, hash_ip
@@ -97,6 +97,8 @@ def report(request: Request, report_id: str):
             return JSONResponse(
                 {"locked": True, "report_id": report_id, "file_name": row.file_name, "overall": row.overall,
                  "expires_at": row.expires_at, "price": s.price_label,
+                 "total": s.money(s.report_total), "states": gst.STATES if s.charges_gst else None,
+                 "policies": bool(s.seller_name),
                  "pay_on": request.app.state.provider.name, "pay_methods": request.app.state.provider.methods,
                  "payment_pending": bool(pay and pay.status == "pending")},
                 headers={**REPORT_HEADERS, "Cache-Control": "no-store"})
@@ -122,8 +124,16 @@ def signals(request: Request, report_id: str, check_id: str):
     return JSONResponse(series, headers={**REPORT_HEADERS, "Cache-Control": "private, max-age=3600"})
 
 
+class BuyerIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    state: str = Field(default="", max_length=2)
+    name: str = Field(default="", max_length=120)
+    address: str = Field(default="", max_length=240)
+    gstin: str = Field(default="", max_length=20)
+
+
 @router.post("/reports/{report_id}/checkout")
-def checkout(request: Request, report_id: str):
+def checkout(request: Request, report_id: str, details: BuyerIn | None = None):
     """Where to send the buyer next: the payment page, or back to the report if it is already open."""
     with _engine(request).begin() as c:
         row = repo.get_status(c, report_id)
@@ -131,18 +141,23 @@ def checkout(request: Request, report_id: str):
         return error("NOT_FOUND", 404)
     if row.status != "done":
         return error("NOT_READY", 409)
-    url = f"/r/{report_id}"
+    s, url, invoice = request.app.state.settings, f"/r/{report_id}", None
     if is_locked(request, row):
+        buyer = None
+        if s.charges_gst:
+            buyer, problem = gst.check_buyer(**(details or BuyerIn()).model_dump())
+            if problem:
+                return error(problem, 422)
         try:
-            outcome, pay_url = payments.start(_engine(request), request.app.state.settings,
-                                                  request.app.state.provider, report_id)
+            outcome, pay_url, invoice = payments.start(_engine(request), s, request.app.state.provider, report_id, buyer)
         except PaymentError:
             log.exception("couldn't start a payment")
             return error("PAYMENT_UNAVAILABLE", 502)
         if outcome == "pending":
             return error("PAYMENT_PENDING", 409)
         url = pay_url or url
-    return JSONResponse({"url": url}, headers={**REPORT_HEADERS, "Cache-Control": "no-store"})
+    return JSONResponse({"url": url, "invoice": invoice and f"/invoice/{invoice}"},
+                        headers={**REPORT_HEADERS, "Cache-Control": "no-store"})
 
 
 class FeedbackIn(BaseModel):

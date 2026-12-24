@@ -24,8 +24,21 @@
       <p id="l-file" class="small"></p>
       <p>Unlock it to see what each of the eight checks found, the charts behind them, the flight map, the event
         timeline and the PDF.</p>
-      <button id="l-pay" type="button" class="btn"></button>
+      <form id="l-form">
+        <div id="l-buyer" class="buyer" hidden>
+          <label>Your state (for the GST invoice)
+            <select id="b-state" autocomplete="address-level1"><option value="">Choose…</option></select></label>
+          <label>Name on the invoice (optional)<input id="b-name" maxlength="120" autocomplete="name"></label>
+          <details><summary>Buying for a business? Add your GSTIN</summary>
+            <label>GSTIN<input id="b-gstin" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+            <label>Business address<input id="b-address" maxlength="240" autocomplete="street-address"></label>
+          </details>
+        </div>
+        <button id="l-pay" type="submit" class="btn"></button>
+      </form>
       <p id="l-note" class="small"></p>
+      <p id="l-terms" class="small" hidden>By paying you agree to the <a href="/terms">terms</a> and
+        <a href="/refunds">refund policy</a>.</p>
       <div id="l-msg" class="errbox" role="alert" hidden></div>
     </section>
 
@@ -38,6 +51,7 @@
         <div class="actions">
           <span id="r-overall" class="pill big"></span>
           <button id="r-pdf" type="button" class="btn secondary">Download PDF</button>
+          <a id="r-invoice" class="btn secondary" hidden>GST invoice</a>
         </div>
       </div>
       <div id="r-notes"></div>
@@ -58,6 +72,7 @@
 
       <footer id="r-footer"></footer>
     </section>
+    {% include "_links.html" %}
   </main>
   <script src="/static/plotly.min.js"></script>
   <script src="/static/pdf.js?v={{ version }}"></script>

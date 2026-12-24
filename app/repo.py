@@ -186,5 +186,39 @@ def unlock_report(conn: Connection, report_id: str, order_id: str, capture_id: s
                  {"exp": iso(at + timedelta(days=ttl_days)), "id": report_id})
 
 
+def set_buyer(conn: Connection, order_id: str, buyer: dict, invoice_token: str, gst_rate: str) -> None:
+    conn.execute(text("UPDATE payments SET buyer_json = :b, invoice_token = :t, gst_rate = COALESCE(gst_rate, :g) "
+                      "WHERE order_id = :o AND status = 'created'"),
+                 {"b": json.dumps(buyer), "t": invoice_token, "g": gst_rate, "o": order_id})
+
+
+def payment_by_order(conn: Connection, order_id: str):
+    return conn.execute(text("SELECT * FROM payments WHERE order_id = :o"), {"o": order_id}).first()
+
+
+def payment_by_token(conn: Connection, invoice_token: str):
+    return conn.execute(text("SELECT * FROM payments WHERE invoice_token = :t"), {"t": invoice_token}).first()
+
+
+def payment_by_capture(conn: Connection, capture_id: str):
+    return conn.execute(text("SELECT * FROM payments WHERE capture_id = :c AND status = 'paid'"),
+                        {"c": capture_id}).first()
+
+
+def add_tax_document(conn: Connection, kind: str, fy: str, order_id: str, source_id: str, body: dict, at: datetime) -> bool:
+    """Take the next number and record the document, in one statement. False if it was issued before."""
+    return conn.execute(text(
+        "INSERT INTO tax_documents (kind, fy, seq, order_id, source_id, body_json, issued_at) "
+        "SELECT :k, :fy, COALESCE(MAX(seq), 0) + 1, :o, :src, :b, :at FROM tax_documents WHERE kind = :k AND fy = :fy "
+        "ON CONFLICT (source_id) DO NOTHING"),
+        {"k": kind, "fy": fy, "o": order_id, "src": source_id, "b": json.dumps(body), "at": iso(at)}).rowcount == 1
+
+
+def tax_documents(conn: Connection, order_id: str | None = None):
+    """Oldest first, for one order or all of them."""
+    return conn.execute(text("SELECT * FROM tax_documents WHERE :o IS NULL OR order_id = :o ORDER BY issued_at, rowid"),
+                        {"o": order_id}).all()
+
+
 def report_row(conn: Connection, report_id: str):
     return conn.execute(text("SELECT * FROM reports WHERE id = :id"), {"id": report_id}).first()

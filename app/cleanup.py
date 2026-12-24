@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import shutil
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -14,6 +15,9 @@ from app import repo
 log = logging.getLogger("defy.cleanup")
 
 
+STRAY_AFTER_S = 3600  # an upload in progress has a file but no report yet
+
+
 def sweep_uploads(upload_dir: Path, engine: Engine, everything: bool = False) -> int:
     """Remove upload files whose job is no longer running (all of them at startup)."""
     if not upload_dir.exists():
@@ -22,7 +26,11 @@ def sweep_uploads(upload_dir: Path, engine: Engine, everything: bool = False) ->
     with engine.begin() as c:
         for f in upload_dir.glob("*.bin"):
             row = None if everything else repo.report_row(c, f.stem)
-            if everything or row is None or row.status not in repo.RUNNING:
+            try:
+                stray = row is None and time.time() - f.stat().st_mtime > STRAY_AFTER_S
+            except FileNotFoundError:
+                continue  # its analysis just finished
+            if everything or stray or (row and row.status not in repo.RUNNING):
                 f.unlink(missing_ok=True)
                 removed += 1
     return removed

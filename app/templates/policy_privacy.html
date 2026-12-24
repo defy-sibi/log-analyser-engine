@@ -1,0 +1,34 @@
+<p>This site is run by {{ seller.name }}. There are no accounts, no advertising and no tracking cookies.</p>
+<h2>What we keep, and for how long</h2>
+<div class="tablewrap"><table class="events">
+  <thead><tr><th>What</th><th>Why</th><th>How long</th></tr></thead>
+  <tbody>
+    <tr><td>The log you upload</td><td>To analyse it</td><td>Deleted as soon as the analysis ends</td></tr>
+    <tr><td>The report, including the file name, flight details and, if the log has GPS, the flight path</td>
+      <td>To show it to you and anyone you give the link to</td>
+      <td>{{ ttl_days }} days after it is made or paid for, and up to 14 more days in backups</td></tr>
+    <tr><td>A scrambled form of your IP address</td><td>To limit uploads per person</td><td>About a day, and up to 14 more days in backups</td></tr>
+    <tr><td>Server logs, which can include IP addresses, file names and errors</td><td>To keep the site working and secure</td>
+      <td>Until newer entries replace them</td></tr>
+    <tr><td>Your state and, if you give them, your name, address and GSTIN; the amount and payment ID</td>
+      <td>To issue your GST invoice and handle refunds</td><td>As long as tax law requires</td></tr>
+    <tr><td>Anonymous figures such as vehicle type, firmware, file size and check results</td>
+      <td>To improve the checks</td><td>No set limit</td></tr>
+  </tbody>
+</table></div>
+<h2>Who else handles data</h2>
+<ul>
+  <li><strong>Razorpay</strong> takes payments on its own page under its own privacy policy. We never see your card, UPI
+    PIN or bank login.</li>
+  <li><strong>Google Cloud</strong> hosts our server, which is in the United States.</li>
+  {% if map_host %}<li><strong>The map provider ({{ map_host }})</strong> sends satellite images straight to your browser when you
+    open a report with a map. It sees your IP address and the area being shown.</li>{% endif %}
+</ul>
+<p>We don't sell your data. We share it with others only when the law requires it.</p>
+<h2>On your device</h2>
+<p>After you go to pay, your browser remembers the link to your invoice so the report page can show it. Clearing this
+  site's data removes it.</p>
+<h2>Your choices</h2>
+<p>You can ask us for a copy of your personal data, to correct it, or to delete a report early. We have to keep invoice
+  records for as long as tax law says. Write to <a href="mailto:{{ seller.email }}">{{ seller.email }}</a>; that is also
+  where to send a privacy complaint.</p>

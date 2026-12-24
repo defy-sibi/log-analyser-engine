@@ -18,6 +18,10 @@ MESSAGES: dict[str, str] = {
     "LOCKED": "This report hasn't been unlocked yet.",
     "PAYMENT_PENDING": "Your payment is still being processed. Reload this page in a few minutes.",
     "PAYMENT_UNAVAILABLE": "We couldn't reach the payment service. Please try again in a minute.",
+    "BUYER_STATE": "Choose your state. It has to be on the GST invoice.",
+    "BUYER_GSTIN": "That GSTIN isn't valid. Check it, or leave it blank.",
+    "BUYER_BUSINESS": "For an invoice with your GSTIN, also fill in the business name and address.",
+    "BUYER_LETTERS": "Please use English letters for the name and address.",
     # jobs
     "UNSUPPORTED_VEHICLE": "This looks like a {vehicle} log. Defy supports multicopters only, on ArduCopter or PX4.",
     "PARSE_FAILED": "We couldn't read this log. It may be corrupted.",
