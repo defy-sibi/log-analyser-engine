@@ -88,7 +88,7 @@ def document_view(d) -> dict:
         ("Credit note number" if credit else "Invoice number", number), ("Date", b["date"]),
         *([("Against invoice", f"{b['against']}, {b['against_date']}")] if credit else []),
         ("Sold by", sold_by["name"]), ("Address", sold_by["address"]), ("GSTIN", sold_by["gstin"]),
-        ("Contact", f"{sold_by['email']}, {sold_by['phone']}"),
+        ("Contact", ", ".join(filter(None, (sold_by["email"], sold_by["phone"])))),
         ("Billed to", who["name"] or "Consumer (not registered for GST)"),
         *([("Billing address", who["address"])] if who["address"] else []),
         *([("Buyer's GSTIN", who["gstin"])] if who["gstin"] else []),

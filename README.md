@@ -85,8 +85,9 @@ Upload and the overall verdict are free; one payment unlocks that report's findi
 anyone with its link. The server withholds the locked data, so it can't be read from the browser. Logs that fail to
 analyse are never charged, and reports made before the paywall was switched on stay open.
 
-- **Switch on (India):** set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `PUBLIC_BASE_URL` and the five `SELLER_`
-  values, then restart. The app refuses to start if any are missing. Blank keys
+- **Switch on (India):** set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `PUBLIC_BASE_URL` and the `SELLER_`
+  values (the phone is optional), then restart. If a needed one is missing or the GSTIN is wrong, payments and the
+  policy pages stay off and the reason is logged as an incident. Blank keys
   switch it off. Start with test keys. In the Razorpay dashboard, make sure payment capture is automatic.
 - **Price:** `REPORT_PRICE`, in rupees with Razorpay, plus `GST_RATE` percent on top.
 - **Flow:** `app/payments.py` creates a Razorpay payment link that lasts 30 minutes and asks Razorpay whether it was

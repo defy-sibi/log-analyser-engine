@@ -172,8 +172,7 @@ def test_switching_from_test_to_live_keys(client, rz, rid):
 
 @pytest.mark.parametrize("bad", [{"razorpay_key_secret": ""}, {"report_currency": "USD"}, {"report_price": "0.5"},
                                  {"report_price": "99.999"}, {"public_base_url": ""},
-                                 {"seller_phone": ""}, dict.fromkeys(SELLER, ""), {"gst_rate": "x"}, {"gst_rate": "0"},
-                                 {"seller_gstin": "27AAPFU0939F1ZA"},
+                                 {"gst_rate": "x"}, {"gst_rate": "0"},
                                  {"paypal_client_id": "a", "paypal_client_secret": "b"}])
 def test_bad_settings_are_refused(tmp_path, bad):
     with pytest.raises(ValueError):

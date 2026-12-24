@@ -1,7 +1,7 @@
-<p>Questions, refunds, invoices or complaints: write to us or call. We aim to reply within 2 working days.</p>
+<p>Questions, refunds, invoices or complaints: {% if seller.phone %}write to us or call{% else %}write to us{% endif %}. We aim to reply within 2 working days.</p>
 <dl>
   <dt>Email</dt><dd><a href="mailto:{{ seller.email }}">{{ seller.email }}</a></dd>
-  <dt>Phone</dt><dd><a href="tel:{{ seller.phone | replace(' ', '') }}">{{ seller.phone }}</a></dd>
+  {% if seller.phone %}<dt>Phone</dt><dd><a href="tel:{{ seller.phone | replace(' ', '') }}">{{ seller.phone }}</a></dd>{% endif %}
   <dt>Business</dt><dd>{{ seller.name }}</dd>
   <dt>Address</dt><dd>{{ seller.address }}</dd>
   <dt>GSTIN</dt><dd>{{ seller.gstin }}</dd>

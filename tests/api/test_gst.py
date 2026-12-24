@@ -136,6 +136,21 @@ def test_policy_pages(client):
     assert "₹116.82 (₹99 + 18% GST)" in client.get("/terms").text and "Maharashtra" in client.get("/terms").text
 
 
+def test_phone_is_optional(tmp_path, rz):
+    with TestClient(create_app(settings(tmp_path, seller_phone=""))) as c:
+        page = c.get("/contact").text
+        assert "help@example.test" in page and "Phone" not in page and "or call" not in page
+        assert "₹116.82" in c.get("/").text
+
+
+@pytest.mark.parametrize("bad", [{"seller_email": ""}, {"seller_gstin": "27AAPFU0939F1ZA"}, dict.fromkeys(SELLER, "")])
+def test_bad_seller_details_never_stop_the_site(tmp_path, bad, caplog):
+    s = settings(tmp_path, **bad)
+    assert s.seller_problem and not s.paywall
+    with TestClient(create_app(s)) as c:
+        assert c.get("/").status_code == 200 and "₹" not in c.get("/").text and c.get("/terms").status_code == 404
+
+
 def test_no_policy_pages_without_seller_details(tmp_path):
     s = settings(tmp_path, razorpay_key_id="", razorpay_key_secret="", **dict.fromkeys(SELLER, ""))
     with TestClient(create_app(s)) as c:

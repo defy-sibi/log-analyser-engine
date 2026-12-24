@@ -69,6 +69,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             log.critical("startup failed", exc_info=True)
             observe.flush_alerts()
             raise
+        if settings.seller_problem:
+            log.error("payments and policy pages are off: %s", settings.seller_problem)
         log.info("started", extra={"log_dir": str(settings.resolved_log_dir),
                                    "paywall": pay.name if pay else "off",
                                    "alerts": "email" if settings.obs_config().alert else "file only"})

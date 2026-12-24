@@ -50,7 +50,8 @@ class Settings(BaseSettings):
     seller_gstin: str = ""
     seller_address: str = ""
     seller_email: str = ""
-    seller_phone: str = ""
+    seller_phone: str = ""  # optional: left off the pages and invoices when blank
+    seller_problem: str = ""  # set below, not by hand: what is wrong with these details
     gst_rate: str = "18"  # percent, added on top of REPORT_PRICE with Razorpay
     gst_sac: str = "998439"  # service code printed on invoices
     job_inline: bool = False  # tests only: run jobs in-process
@@ -71,13 +72,18 @@ class Settings(BaseSettings):
             raise ValueError("set both PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET, or neither")
         if self.razorpay_key_id and self.paypal_client_id:
             raise ValueError("set up Razorpay or PayPal, not both")
-        seller = (self.seller_name, self.seller_gstin, self.seller_address, self.seller_email, self.seller_phone)
-        if any(seller) and not all(seller):
-            raise ValueError("set all of SELLER_NAME, SELLER_GSTIN, SELLER_ADDRESS, SELLER_EMAIL and SELLER_PHONE, or none")
-        if self.seller_gstin and not gst.valid_gstin(self.seller_gstin):
-            raise ValueError("SELLER_GSTIN isn't a valid GSTIN")
-        if self.razorpay_key_id and not self.seller_gstin:
-            raise ValueError("Razorpay payments need the SELLER_ settings, for GST invoices")
+        # A slip in the business details must not take the site down: payments and policy pages stay off instead.
+        self.seller_gstin = self.seller_gstin.strip().upper()
+        needed = {"SELLER_NAME": self.seller_name, "SELLER_GSTIN": self.seller_gstin,
+                  "SELLER_ADDRESS": self.seller_address, "SELLER_EMAIL": self.seller_email}
+        missing = [k for k, v in needed.items() if not v.strip()]
+        self.seller_problem = ""
+        if missing and (len(missing) < len(needed) or self.razorpay_key_id):
+            self.seller_problem = f"{', '.join(missing)} not set"
+        elif self.seller_gstin and not gst.valid_gstin(self.seller_gstin):
+            self.seller_problem = "SELLER_GSTIN isn't a valid GSTIN"
+        if self.seller_problem:
+            self.seller_name = self.seller_gstin = self.razorpay_key_id = self.razorpay_key_secret = ""
         try:
             if not 0 < Decimal(self.gst_rate) <= 40:
                 raise ValueError("GST_RATE must be a percentage, like 18")
