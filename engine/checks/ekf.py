@@ -87,4 +87,4 @@ class EkfCheck(Check):
             finding = f"Healthy: {word}s peaked at {peak:.2f}, threshold {thr:g}"
         if unused:
             finding += f"; {' and '.join(names[k] for k in unused)} not fused (no GPS or other aiding)"
-        return self.result(finding, flagged, metrics=metrics, used={"variance": thr_used}, signals=signals)
+        return self.result(finding, flagged, metrics=metrics, used={word.replace(" ", "_"): thr_used}, signals=signals)

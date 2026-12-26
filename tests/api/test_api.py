@@ -226,3 +226,11 @@ def test_request_error_is_500_json_and_an_incident(client, monkeypatch, synth_di
     text = (client.app_settings.resolved_log_dir / "incidents.log").read_text()
     assert "| defy.web | request failed |" in text and f"path=/api/reports/{rid}" in text
     assert "RuntimeError: database fell over" in text
+
+
+def test_ekf_limit_is_named_as_the_autopilot_names_it(client, synth_dir, px4_dir):
+    for path, name in ((synth_dir / "healthy.bin", "variance"), (px4_dir / "healthy.ulg", "test_ratio")):
+        rid = upload(client, path).json()["report_id"]
+        wait_done(client, rid)
+        ekf = next(c for c in client.get(f"/api/reports/{rid}").json()["checks"] if c["id"] == "ekf")
+        assert list(ekf["thresholds_used"]) == [name] and name.replace("_", " ") in ekf["finding"]
