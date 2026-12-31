@@ -1,4 +1,5 @@
-"""Flight log -> LogData. ArduPilot DataFlash (.bin) is parsed here; PX4 ULog (.ulg) in parse_ulog.
+"""Flight log -> LogData. ArduPilot DataFlash (.bin) is parsed here; PX4 ULog (.ulg) in parse_ulog, DJI (.txt) in
+parse_dji.
 
 pymavlink's DFReader indexes the file (its C fast indexer when available) and gives every
 message type's byte offsets. Instead of unpacking messages one at a time in Python, we gather the
@@ -26,6 +27,7 @@ NEEDED_TYPES = [
     "CURR", "EKF1", "EKF4",  # older firmware: battery in CURR, EKF1 logged as EKF1..EKF4
 ]
 HEADER = b"\xa3\x95"
+SNIFF_BYTES = 16
 
 _STRUCT_TO_NP = {
     "b": "i1", "B": "u1", "h": "<i2", "H": "<u2", "i": "<i4", "I": "<u4",
@@ -51,13 +53,16 @@ def is_dataflash(head: bytes) -> bool:
 
 
 def log_format(head: bytes) -> str | None:
-    """'dataflash', 'ulog' or None, from the first bytes of a file."""
+    """'dataflash', 'ulog', 'dji' or None, from the first SNIFF_BYTES of a file."""
+    from engine.parse_dji import is_dji
     from engine.parse_ulog import is_ulog
 
     if is_dataflash(head):
         return "dataflash"
     if is_ulog(head):
         return "ulog"
+    if is_dji(head):
+        return "dji"
     return None
 
 
@@ -172,14 +177,19 @@ def _legacy_battery(tables: dict[str, pd.DataFrame]) -> None:
     tables["BAT"] = bat
 
 
-def parse_log(path: Path, on_progress: Callable[[int], None] | None = None) -> LogData:
+def parse_log(path: Path, on_progress: Callable[[int], None] | None = None,
+              dji_api_key: str | None = None) -> LogData:
     path = Path(path)
     with open(path, "rb") as fh:
-        fmt = log_format(fh.read(8))
+        fmt = log_format(fh.read(SNIFF_BYTES))
     if fmt == "ulog":
         from engine.parse_ulog import parse_ulog
 
         return parse_ulog(path, on_progress=on_progress)
+    if fmt == "dji":
+        from engine.parse_dji import parse_dji
+
+        return parse_dji(path, on_progress=on_progress, api_key=dji_api_key)
     if fmt is None:
         raise ParseError("NOT_DATAFLASH")
     try:

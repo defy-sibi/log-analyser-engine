@@ -47,8 +47,8 @@ def armed_windows(log: LogData) -> tuple[list[Window], bool, bool]:
         return [(0.0, end)], False, True
     wins: list[Window] = []
     # ArduPilot logging often starts at arming, so the first recorded change can be a disarm.
-    # PX4's ARM table is built from vehicle_status and starts with the real initial state.
-    start = 0.0 if not trans[0][1] and log.meta.autopilot != "PX4" else None
+    # The ARM tables made for PX4 and DJI start with the real initial state.
+    start = 0.0 if not trans[0][1] and log.meta.autopilot == "ArduPilot" else None
     for t, s in trans:
         if s and start is None:
             start = t
@@ -63,7 +63,7 @@ def armed_windows(log: LogData) -> tuple[list[Window], bool, bool]:
 
 
 def flying_windows(log: LogData, armed: list[Window], cfg: Thresholds) -> list[Window]:
-    land = log.tables.get("LAND")  # PX4's land detector, when the log has it
+    land = log.tables.get("LAND")  # the drone's own land detector (PX4, DJI)
     if land is not None and "Landed" in land.columns:
         up = W.where(land["t"], land["Landed"] < 0.5, min_duration=cfg.value("context.flying_min_s"))
         if up and land["Landed"].iloc[-1] < 0.5:  # still flying when the log ends
@@ -118,6 +118,9 @@ def build_context(log: LogData, cfg: Thresholds) -> FlightContext:
     elif not log.meta.firmware_ok:
         notes.append(f"Firmware {log.meta.firmware} is older than Copter 4.0; checks may be less accurate.")
     flying = flying_windows(log, armed, cfg)
+    if log.meta.autopilot == "DJI" and ended_armed and log.tables["LAND"]["Landed"].iloc[-1] < 0.5:
+        notes.append(f"The log stops while the drone was still in the air, {log.tables['CTUN']['Alt'].iloc[-1]:.0f} m above "
+                     "takeoff. The app may have closed or lost its link to the drone, so the end of the flight wasn't checked.")
     return FlightContext(
         log=log,
         cfg=cfg,

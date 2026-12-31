@@ -8,7 +8,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-os.environ.update(PAYPAL_CLIENT_ID="", PAYPAL_CLIENT_SECRET="", RAZORPAY_KEY_ID="", RAZORPAY_KEY_SECRET="", SELLER_NAME="",
+os.environ.update(DJI_API_KEY="", PAYPAL_CLIENT_ID="", PAYPAL_CLIENT_SECRET="", RAZORPAY_KEY_ID="", RAZORPAY_KEY_SECRET="", SELLER_NAME="",
                   SELLER_GSTIN="", SELLER_ADDRESS="", SELLER_EMAIL="", SELLER_PHONE="")  # never use real credentials from a local .env
 
 # Real logs used by parser and golden tests. Private: never committed (see tests/golden/README.md).

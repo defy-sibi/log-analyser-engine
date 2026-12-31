@@ -1,8 +1,8 @@
 <p>These terms apply when you use this site, which is run by {{ seller.name }} ("we"), {{ seller.address }}. By uploading
   a log or paying for a report you agree to them.</p>
 <h2>What the service does</h2>
-<p>You upload a flight log from an ArduPilot Copter or PX4 multicopter. The service checks it automatically and makes a
-  report. The overall result is free.{% if price %} Unlocking the full report costs {{ price }}, paid once for
+<p>You upload a flight log from an ArduPilot Copter{% if dji %}, a PX4 multicopter or a DJI drone{% else %} or PX4 multicopter{% endif %}. The service checks it automatically and makes a
+  report.{% if dji %} DJI logs hold less data, so their reports cover fewer checks.{% endif %} The overall result is free.{% if price %} Unlocking the full report costs {{ price }}, paid once for
   that report.{% else %} Reports are currently free.{% endif %}</p>
 <h2>A screening aid, not an inspection</h2>
 <p>The report is based only on what the log recorded and on general limits. It can miss faults and can flag things that

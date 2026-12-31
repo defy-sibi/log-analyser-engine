@@ -31,6 +31,8 @@ python -m scripts.analyse path/to/flight.ulg            # PX4 logs work the same
 python -m scripts.text_to_bin flight.log flight.bin      # convert a Mission Planner text log first
 ```
 
+DJI flight records (`.txt`) work too, with `DJI_API_KEY` set for encrypted ones.
+
 ## Tests
 
 ```bash

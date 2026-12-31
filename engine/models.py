@@ -32,7 +32,7 @@ class LogMeta:
     ekf_msg: str | None  # "XKF" (EKF3) | "NKF" (EKF2) | None
     start_utc: datetime | None
     duration_s: float
-    autopilot: str = "ArduPilot"  # "ArduPilot" | "PX4"
+    autopilot: str = "ArduPilot"  # "ArduPilot" | "PX4" | "DJI"
 
 
 @dataclass
@@ -45,6 +45,8 @@ class LogData:
     # format (PX4 topics are mapped onto the ArduPilot-shaped tables the checks read).
     labels: dict[str, str] = field(default_factory=dict)
     motor_map: dict[int, int] | None = None  # motor -> RCOU channel, when the format states it
+    # check id -> why this kind of log can never support that check (DJI app logs)
+    unavailable: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -132,6 +134,7 @@ class CheckResult(BaseModel):
     windows: list[Flagged] = []
     signals: list[str] = []
     thresholds_used: dict[str, ThresholdUsed] = {}
+    unavailable: bool = False  # this kind of log never has the data; `finding` says why. Status is not_logged
 
 
 class Event(BaseModel):
@@ -143,6 +146,7 @@ class Event(BaseModel):
 
 class FlightSummary(BaseModel):
     vehicle: str
+    autopilot: str = "ArduPilot"
     firmware: str
     firmware_ok: bool
     start_utc: datetime | None

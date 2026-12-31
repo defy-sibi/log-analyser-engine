@@ -33,6 +33,9 @@ def validate(cfg: Thresholds, checks: list[Check] = CHECKS) -> None:
 def run_all(ctx: FlightContext, checks: list[Check] = CHECKS, report_id: str | None = None) -> list[CheckResult]:
     results: list[CheckResult] = []
     for check in checks:
+        if check.id in ctx.log.unavailable:
+            results.append(check.unavailable(ctx.log.unavailable[check.id]))
+            continue
         missing = check.missing(ctx)
         if missing:
             results.append(check.not_logged(f"Not in this log: {', '.join(missing)}"))
@@ -44,5 +47,5 @@ def run_all(ctx: FlightContext, checks: list[Check] = CHECKS, report_id: str | N
             results.append(CheckResult(id=check.id, title=check.title, status=Status.ERROR,
                                        finding="This check could not run on this log"))
     order = {c.id: i for i, c in enumerate(checks)}
-    results.sort(key=lambda r: (-SEVERITY[r.status], order.get(r.id, 99)))
+    results.sort(key=lambda r: (r.unavailable, -SEVERITY[r.status], order.get(r.id, 99)))
     return results

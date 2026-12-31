@@ -6,7 +6,8 @@
 #   px4_flight_review    PX4 Flight Review's plot bands (github.com/PX4/flight_review)
 #
 # `px4:` gives the value used for PX4 logs where PX4 measures differently. Without it, a PX4 log
-# uses the same value, reported as a Defy starting value.
+# uses the same value, reported as a Defy starting value. `dji:` does the same for DJI app logs; those values have
+# not been calibrated on real flights yet.
 
 context:
   flying_alt_m:      {value: 1.0,  unit: m,     source: defy_starting_value}
@@ -30,7 +31,10 @@ gps:
   hdop_warn:         {value: 2.0,  unit: hdop,  source: ardupilot_docs}
   sats_warn:         {value: 12,   unit: count, source: ardupilot_docs,
                       px4: {value: 6, source: log_param, param: EKF2_REQ_NSATS,
-                            note: "EKF2's own minimum (default 6). 12 warned on 4 of 15 healthy public PX4 flights"}}
+                            note: "EKF2's own minimum (default 6). 12 warned on 4 of 15 healthy public PX4 flights"},
+                      dji: {value: 8, source: defy_starting_value}}
+  level_warn:        {value: 3,    unit: of 5,  source: defy_starting_value,
+                      note: "DJI only: its 0-5 signal scale. Below 3 its own reader ignores the position"}
   min_s:             {value: 5.0,  unit: s,     source: defy_starting_value}
 
 ekf:
@@ -71,7 +75,11 @@ motors:
 
 battery:
   low_volt:          {value: null, unit: V,     source: log_param, param: [BATT_LOW_VOLT, FS_BATT_VOLTAGE],
-                      px4: {value: null, source: defy_starting_value, note: "PX4 has no pack low-voltage param; per cell"}}
-  cell_low_v:        {value: 3.5,  unit: V,     source: defy_starting_value}
+                      px4: {value: null, source: defy_starting_value, note: "PX4 has no pack low-voltage param; per cell"},
+                      dji: {value: null, source: defy_starting_value}}
+  cell_low_v:        {value: 3.5,  unit: V,     source: defy_starting_value,
+                      dji: {value: 3.4, source: defy_starting_value, note: "DJI packs are flown lower before landing"}}
+  cell_dev_warn:     {value: 0.1,  unit: V,     source: defy_starting_value, note: "DJI only: highest minus lowest cell"}
+  temp_warn:         {value: 60,   unit: degC,  source: defy_starting_value, note: "DJI only"}
   cell_full_v:       {value: 4.2,  unit: V,     source: defy_starting_value}
   min_s:             {value: 2.0,  unit: s,     source: defy_starting_value}

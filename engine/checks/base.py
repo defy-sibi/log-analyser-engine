@@ -42,6 +42,10 @@ class Check:
         return CheckResult(id=self.id, title=self.title, status=Status.NOT_LOGGED, finding=finding,
                            signals=[])
 
+    def unavailable(self, reason: str) -> CheckResult:
+        """This kind of log never has the data, as opposed to this one log missing it."""
+        return self.not_logged(reason).model_copy(update={"unavailable": True})
+
 
 def flag(ws: list[Window], severity: str, note: str | None = None) -> list[Flagged]:
     return [Flagged(start_s=round(s, 2), end_s=round(e, 2), severity=severity, note=note) for s, e in ws]

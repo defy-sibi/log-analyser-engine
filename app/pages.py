@@ -20,7 +20,7 @@ templates = Jinja2Templates(directory=str(Path(__file__).with_name("templates"))
 
 
 POLICIES = {"contact": "Contact us", "terms": "Terms of use", "privacy": "Privacy policy", "refunds": "Refund policy"}
-POLICIES_UPDATED = "24 December 2026"  # change this whenever the wording of a policy changes
+POLICIES_UPDATED = "31 December 2026"  # change this whenever the wording of a policy changes
 
 
 def seller(s) -> dict | None:
@@ -34,7 +34,7 @@ def landing(request: Request):
     s = request.app.state.settings
     return templates.TemplateResponse(request, "landing.html", {
         "max_mb": s.max_upload_mb, "ttl_days": s.result_ttl_days,
-        "has_sample": bool(s.sample_report_id), "price": s.price_label if s.paywall else "", "seller": seller(s), "version": ENGINE_VERSION})
+        "has_sample": bool(s.sample_report_id), "price": s.price_label if s.paywall else "", "seller": seller(s), "dji": s.dji, "version": ENGINE_VERSION})
 
 
 @router.get("/r/{report_id}", response_class=HTMLResponse)
@@ -71,7 +71,7 @@ def policy_page(page: str):
             return HTMLResponse("This page isn't available yet.", status_code=404)
         return templates.TemplateResponse(request, "policy.html", {
             "page": page, "title": POLICIES[page], "updated": "" if page == "contact" else POLICIES_UPDATED,
-            "seller": seller(s), "price": s.price_label if s.paywall else "", "ttl_days": s.result_ttl_days,
+            "seller": seller(s), "price": s.price_label if s.paywall else "", "ttl_days": s.result_ttl_days, "dji": s.dji,
             "map_host": urlsplit(s.map_tile_url).netloc, "version": ENGINE_VERSION})
     return show
 

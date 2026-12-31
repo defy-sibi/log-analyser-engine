@@ -17,6 +17,16 @@ PX4_MODES = {
     10: "Acro", 12: "Descend", 13: "Termination", 14: "Offboard", 15: "Stabilized",
     17: "Takeoff", 18: "Land", 19: "Follow Me", 20: "Precision Land", 21: "Orbit", 22: "VTOL Takeoff",
 }
+# DJI FlightMode
+DJI_MODES = {
+    0: "Manual", 1: "Attitude (no GPS)", 2: "Attitude course lock", 3: "Attitude hover", 4: "Hover", 5: "GPS brake",
+    6: "GPS", 7: "Course lock", 8: "Home lock", 9: "Point of interest", 10: "Assisted takeoff", 11: "Auto takeoff",
+    12: "Auto landing", 13: "Attitude landing", 14: "Waypoint", 15: "Return to home", 16: "Click and go", 17: "Joystick",
+    18: "Wristband", 19: "Cinematic", 23: "Attitude (limited)", 24: "Draw", 25: "Follow me", 26: "ActiveTrack", 27: "TapFly",
+    28: "Panorama", 29: "Farming", 30: "FPV", 31: "Sport", 32: "Beginner", 33: "Landing confirmation",
+    35: "Terrain follow", 36: "Return to home (advanced)", 37: "Landing (advanced)", 38: "Tripod", 39: "Spotlight",
+    41: "Motors starting", 43: "Gentle",
+}
 MODE_REASONS = {
     1: "pilot", 2: "ground station", 3: "radio failsafe", 4: "battery failsafe",
     5: "GCS failsafe", 6: "EKF failsafe", 7: "GPS glitch", 8: "mission end", 10: "fence breach",
@@ -25,11 +35,12 @@ FAILSAFE_REASONS = {3, 4, 5, 6, 7, 10}
 EV_NAMES = {
     10: "Armed", 11: "Disarmed", 15: "Auto-armed", 17: "Landed (maybe)", 18: "Landed",
     25: "Home set", 28: "Took off",
+    110: "Motors started", 111: "Motors stopped",
 }
 
 
 def mode_name(num: float, autopilot: str = "ArduPilot") -> str:
-    table = PX4_MODES if autopilot == "PX4" else COPTER_MODES
+    table = {"PX4": PX4_MODES, "DJI": DJI_MODES}.get(autopilot, COPTER_MODES)
     return table.get(int(num), f"Mode {int(num)}")
 
 

@@ -21,6 +21,8 @@
   <li><strong>Razorpay</strong> takes payments on its own page under its own privacy policy. We never see your card, UPI
     PIN or bank login.</li>
   <li><strong>Google Cloud</strong> hosts our server, which is in the United States.</li>
+  {% if dji %}<li><strong>DJI</strong> unlocks encrypted DJI logs. We send it the locked keys stored in the log, not the flight
+    itself.</li>{% endif %}
   {% if map_host %}<li><strong>The map provider ({{ map_host }})</strong> sends satellite images straight to your browser when you
     open a report with a map. It sees your IP address and the area being shown.</li>{% endif %}
 </ul>

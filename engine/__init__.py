@@ -1,4 +1,4 @@
-"""Defy check engine: ArduPilot Copter (.bin) or PX4 multicopter (.ulg) log -> health report.
+"""Defy check engine: ArduPilot Copter (.bin), PX4 multicopter (.ulg) or DJI app (.txt) log -> health report.
 
     from engine import analyse
     report = analyse("flight.bin")
@@ -11,7 +11,7 @@ from pathlib import Path
 
 log = logging.getLogger("defy.engine")
 
-ENGINE_VERSION = "0.5.3"
+ENGINE_VERSION = "0.6.0"
 
 
 def _scaled(cb: Callable[[int], None] | None, lo: int, hi: int):
@@ -20,7 +20,8 @@ def _scaled(cb: Callable[[int], None] | None, lo: int, hi: int):
     return lambda p: cb(lo + int((hi - lo) * p / 100))
 
 
-def analyse(path, on_progress: Callable[[int], None] | None = None, report_id: str | None = None):
+def analyse(path, on_progress: Callable[[int], None] | None = None, report_id: str | None = None,
+            dji_api_key: str | None = None):
     from engine.context import build_context
     from engine.events import build_events
     from engine.models import Report, overall_status
@@ -33,7 +34,7 @@ def analyse(path, on_progress: Callable[[int], None] | None = None, report_id: s
 
     cfg = load_thresholds()
     validate(cfg)
-    data = parse_log(Path(path), on_progress=_scaled(on_progress, 0, 80))
+    data = parse_log(Path(path), on_progress=_scaled(on_progress, 0, 80), dji_api_key=dji_api_key)
     m = data.meta
     log.info("parsed", extra={"autopilot": m.autopilot, "vehicle": m.vehicle, "firmware": m.firmware,
                               "board": m.board, "duration_s": round(m.duration_s, 1),

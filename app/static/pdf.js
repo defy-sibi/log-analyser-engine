@@ -7,6 +7,7 @@
     warn: { label: "WARN", fg: [161, 98, 0], bg: [255, 240, 205] },
     pass: { label: "PASS", fg: [30, 125, 79], bg: [222, 242, 231] },
     not_logged: { label: "NOT CHECKED", fg: MUTED, bg: [235, 235, 232] },
+    unavailable: { label: "NOT AVAILABLE", fg: MUTED, bg: [235, 235, 232] },
     error: { label: "ERROR", fg: MUTED, bg: [235, 235, 232] },
   };
   const SRC = { log_param: "from the log", ardupilot_docs: "ArduPilot docs", px4_flight_review: "PX4 Flight Review",
@@ -79,10 +80,11 @@
     y = 28;
 
     // Title + overall
-    font(18, "bold"); doc.text(latin(`${s.vehicle} ${s.firmware}`), M, y);
+    font(18, "bold"); doc.text(latin(`${s.vehicle} ${s.firmware}`.trim()), M, y);
     const notRun = r.checks.filter((c) => c.status === "not_logged").length;
     const st = STATUS[r.overall] || STATUS.not_logged;
-    const overall = `OVERALL: ${st.label}` + (r.overall === "pass" && notRun ? ` (${notRun} NOT RUN)` : "");
+    const missing = r.checks.some((c) => c.unavailable);
+    const overall = `OVERALL: ${st.label}` + (missing ? ` (${r.checks.length - notRun} OF ${r.checks.length} CHECKS)` : r.overall === "pass" && notRun ? ` (${notRun} NOT RUN)` : "");
     font(9, "bold", st.fg);
     const ow = doc.getTextWidth(overall) + 8;
     doc.setFillColor(...st.bg); doc.roundedRect(PAGE_W - M - ow, y - 6, ow, 8, 2, 2, "F");
@@ -105,7 +107,7 @@
 
     // Stats grid (3 x 2)
     const stats = [
-      ["LOG LENGTH", mmss(s.duration_s)], ["ARMED", mmss(s.armed_s)],
+      ["LOG LENGTH", mmss(s.duration_s)], [s.autopilot === "DJI" ? "MOTORS ON" : "ARMED", mmss(s.armed_s)],
       ["MAX ALTITUDE", s.max_alt_m != null ? `${s.max_alt_m} m` : "-"],
       ["DISTANCE", s.distance_m != null ? `${Math.round(s.distance_m)} m` : "-"],
       ["MAX SPEED", s.max_speed_ms != null ? `${s.max_speed_ms} m/s` : "-"],
@@ -126,10 +128,10 @@
     for (const c of r.checks) {
       need(22);
       doc.setDrawColor(...LINE); doc.line(M, y, M + W, y); y += 4;
-      const pw = pill(c.status, M, y);
-      font(11, "bold"); doc.text(latin(c.title), M + pw + 4, y + 4.2);
+      const pw = pill(c.unavailable ? "unavailable" : c.status, M, y);
+      font(11, "bold", c.unavailable ? MUTED : INK); doc.text(latin(c.title), M + pw + 4, y + 4.2);
       y += 8;
-      para(c.finding, 9.5, "normal", INK);
+      para(c.finding, 9.5, "normal", c.unavailable ? MUTED : INK);
       const bits = Object.entries(c.metrics || {}).map(([k, [v, u]]) => `${k.replace(/_/g, " ")}: ${num(v)} ${u}`.trim());
       Object.entries(c.thresholds_used || {}).forEach(([k, t]) => {
         if (t.value != null) bits.push(`${k.replace(/_/g, " ")} limit: ${num(t.value)} ${t.unit} (${t.param ? `from ${t.param}` : SRC[t.source] || t.source})`);

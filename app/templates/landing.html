@@ -10,14 +10,15 @@
   <header class="bar"><span class="stripe"></span><span class="brand">DEFY</span><span class="tag">Flight log analyzer</span></header>
   <main class="wrap">
     <h1>What went wrong on that flight?</h1>
-    <p class="lede">Upload an ArduPilot Copter log (<code>.bin</code>) or a PX4 multicopter log (<code>.ulg</code>). In about a minute you get a pass, warn or
-      fail on eight health checks, the signals behind each one, and a timeline of every error and mode change.</p>
+    <p class="lede">Upload an ArduPilot Copter log (<code>.bin</code>){% if dji %}, a PX4 multicopter log (<code>.ulg</code>) or a DJI flight
+      record (<code>.txt</code>){% else %} or a PX4 multicopter log (<code>.ulg</code>){% endif %}. In about a minute you get a pass, warn or
+      fail on {% if dji %}up to {% endif %}eight health checks, the signals behind each one, and a timeline of every error and mode change.</p>
 
-    <form id="upload" enctype="multipart/form-data" data-max-mb="{{ max_mb }}">
+    <form id="upload" enctype="multipart/form-data" data-max-mb="{{ max_mb }}"{% if dji %} data-dji="1"{% endif %}>
       <label class="drop" id="drop" tabindex="0">
-        <input type="file" id="file" name="file" accept=".bin,.BIN,.ulg,.ULG" hidden>
-        <strong>Drop your .bin or .ulg log here</strong>
-        <span>or click to choose a file · up to {{ max_mb }} MB · ArduCopter 4.x or PX4 1.13+</span>
+        <input type="file" id="file" name="file" accept=".bin,.BIN,.ulg,.ULG{% if dji %},.txt,.TXT{% endif %}" hidden>
+        <strong>Drop your {% if dji %}.bin, .ulg or DJI .txt{% else %}.bin or .ulg{% endif %} log here</strong>
+        <span>or click to choose a file · up to {{ max_mb }} MB · ArduCopter 4.x{% if dji %}, PX4 1.13+ or DJI{% else %} or PX4 1.13+{% endif %}</span>
       </label>
       <div id="up" class="upload" hidden>
         <div class="meter" role="progressbar" aria-label="Upload progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="up-bar"></i></div>
@@ -28,6 +29,8 @@
       <p class="note">Your raw log is deleted as soon as it has been analysed. The report is kept for
         {{ ttl_days }} days and can be opened by anyone with its link.
         {% if has_sample %}<a href="/sample">See a sample report.</a>{% endif %}</p>
+      {% if dji %}<p class="note"><strong>DJI:</strong> use the flight record saved by DJI's app, not the drone's .DAT file. It
+        covers three of the eight checks: GPS, battery, and events and failsafes. DJI's app doesn't record the rest.</p>{% endif %}
       {% if price %}<p class="note"><strong>Free:</strong> the overall pass, warn or fail.
         <strong>{{ price }} per report:</strong> every finding, the charts, flight map, timeline and PDF. You only pay
         after your log has been analysed.</p>{% endif %}

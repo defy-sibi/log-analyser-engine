@@ -49,9 +49,9 @@ async def upload(request: Request, file: UploadFile | None = File(default=None))
     report_id = secrets.token_urlsafe(16)
     path = s.upload_dir / f"{report_id}.bin"
     try:
-        size = await save_upload(file, path, s.max_upload_bytes)
+        size = await save_upload(file, path, s.max_upload_bytes, dji=s.dji)
     except UploadError as e:
-        return error(e.code, e.status, max_mb=s.max_upload_mb)
+        return error(e.code, e.status, max_mb=s.max_upload_mb, dji=s.dji)
     at = repo.now()
     with _engine(request).begin() as c:
         repo.record_upload(c, ip_hash, at)
@@ -94,8 +94,12 @@ def report(request: Request, report_id: str):
             return error("NOT_FOUND", 404)
         if is_locked(request, row):
             pay = repo.latest_payment(c, report_id)
+            checks = repo.get_body(c, report_id)["checks"]
             return JSONResponse(
                 {"locked": True, "report_id": report_id, "file_name": row.file_name, "overall": row.overall,
+                 # Said before they pay: DJI logs support only some of the checks.
+                 "checks_total": len(checks),
+                 "checks_available": [x["title"] for x in checks if not x.get("unavailable")],
                  "expires_at": row.expires_at, "price": s.price_label,
                  "total": s.money(s.report_total), "states": gst.STATES if s.charges_gst else None,
                  "policies": bool(s.seller_name),

@@ -10,7 +10,8 @@
   const text = document.getElementById("up-text");
   const cancel = document.getElementById("up-cancel");
   const maxMb = Number(form.dataset.maxMb) || 100;
-  const IDLE = "Drop your .bin or .ulg log here";
+  const dji = form.dataset.dji === "1";
+  const IDLE = label.textContent;
   let xhr = null;
 
   const mb = (b) => (b / 1048576).toFixed(b < 10485760 ? 1 : 0);
@@ -29,7 +30,10 @@
     if (xhr) return;  // one upload at a time
     err.hidden = true;
     if (file.size > maxMb * 1048576) return showError(`Logs up to ${maxMb} MB are supported. This one is ${mb(file.size)} MB.`);
-    if (!/\.(bin|ulg)$/i.test(file.name)) return showError("Choose an ArduPilot .bin or PX4 .ulg log.");
+    if (dji && /\.dat$/i.test(file.name)) return showError("DJI .DAT files aren't supported. Choose the .txt flight record from DJI's app.");
+    if (!(dji ? /\.(bin|ulg|txt)$/i : /\.(bin|ulg)$/i).test(file.name)) {
+      return showError(dji ? "Choose an ArduPilot .bin, PX4 .ulg or DJI .txt log." : "Choose an ArduPilot .bin or PX4 .ulg log.");
+    }
 
     const body = new FormData();
     body.append("file", file);

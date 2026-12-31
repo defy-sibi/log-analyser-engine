@@ -234,3 +234,37 @@ def test_ekf_limit_is_named_as_the_autopilot_names_it(client, synth_dir, px4_dir
         wait_done(client, rid)
         ekf = next(c for c in client.get(f"/api/reports/{rid}").json()["checks"] if c["id"] == "ekf")
         assert list(ekf["thresholds_used"]) == [name] and name.replace("_", " ") in ekf["finding"]
+
+
+def test_dji_logs_are_off_until_a_key_is_set(client, tmp_path):
+    from tests.djilog import make_dji_flight
+    p = make_dji_flight(tmp_path / "f.txt", version=10, seconds=20)
+    assert upload(client, p).json()["error"]["code"] == "NOT_BIN"
+    assert upload(client, p, "renamed.bin").json()["error"]["code"] == "NOT_DATAFLASH"
+    assert "DJI" not in client.get("/").text
+
+
+def test_dji_upload_to_report(tmp_path):
+    from tests.djilog import make_dji_flight
+    s = Settings(database_url=f"sqlite:///{tmp_path}/t.db", upload_dir=tmp_path / "up", ip_hash_salt="x" * 20,
+                 job_inline=True, dji_api_key="secret-key")
+    with TestClient(create_app(s)) as c:
+        assert ".txt" in c.get("/").text and "secret-key" not in repr(s)
+        r = upload(c, make_dji_flight(tmp_path / "f.txt", version=10))
+        rid = r.json()["report_id"]
+        assert wait_done(c, rid)["status"] == "done"
+        body = c.get(f"/api/reports/{rid}").json()
+        assert body["overall"] == "pass" and sum(x["unavailable"] for x in body["checks"]) == 5
+        lines = c.get(f"/api/reports/{rid}/signals/battery").json()["lines"]
+        assert [x["name"] for x in lines] == ["Battery voltage (V)", "Battery current (A)", "Lowest cell (V)", "Highest cell (V)"]
+        notes = tmp_path / "notes.txt"
+        notes.write_text("these are only my notes about the flight")
+        r = upload(c, notes)
+        assert r.status_code == 415 and "DJI (.txt)" in r.json()["error"]["message"]
+        assert ".DAT" in upload(c, notes, "FLY001.DAT").json()["error"]["message"]
+        assert not list((tmp_path / "up").glob("*"))
+
+
+def test_job_spec_never_shows_the_dji_key():
+    from app.jobs import JobSpec
+    assert "secret" not in repr(JobSpec("r", "p", "t", 1, "db", 7, 0, dji_api_key="secret"))

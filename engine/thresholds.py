@@ -18,7 +18,7 @@ Source = Literal["ardupilot_docs", "px4_flight_review", "defy_starting_value", "
 
 
 class Override(BaseModel):
-    """A PX4 value for an entry: PX4 measures some things on a different scale."""
+    """A PX4 or DJI value for an entry: they measure some things on a different scale."""
     model_config = ConfigDict(extra="forbid")
     value: float | None
     source: Source
@@ -34,6 +34,7 @@ class Entry(BaseModel):
     param: str | list[str] | None = None
     note: str | None = None
     px4: Override | None = None
+    dji: Override | None = None
 
 
 class ThresholdError(ValueError):
@@ -48,16 +49,16 @@ class Thresholds:
     def for_autopilot(self, autopilot: str) -> Thresholds:
         """The table a log from this autopilot is judged against.
 
-        For PX4: entries with a `px4:` override use it. Other ArduPilot-documented values still
+        For PX4 and DJI: entries with a `px4:` or `dji:` override use it. Other ArduPilot-documented values still
         apply but are marked as Defy's starting value, and ArduPilot parameter names are dropped.
         """
-        if autopilot != "PX4":
+        if autopilot not in ("PX4", "DJI"):
             return self
         out: dict[str, Entry] = {}
         for k, e in self._entries.items():
-            if e.px4 is not None:
-                out[k] = Entry(value=e.px4.value, unit=e.unit, source=e.px4.source, param=e.px4.param,
-                               note=e.px4.note)
+            o = e.px4 if autopilot == "PX4" else e.dji
+            if o is not None:
+                out[k] = Entry(value=o.value, unit=e.unit, source=o.source, param=o.param, note=o.note)
             else:
                 src = "defy_starting_value" if e.source in ("ardupilot_docs", "log_param") else e.source
                 out[k] = Entry(value=e.value, unit=e.unit, source=src, note=e.note)

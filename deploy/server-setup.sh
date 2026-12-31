@@ -75,6 +75,9 @@ MAX_UPLOAD_MB=100
 RATE_LIMIT_PER_HOUR=10
 # Caddy is the only thing that can reach the app, so trust its forwarded client IP.
 FORWARDED_ALLOW_IPS=*
+# DJI .txt logs, off until this is set (see .env.example in the repo):
+DJI_API_KEY=
+
 # Paywall, off until both Razorpay values are set; it then needs the SELLER_ values too, phone optional (see .env.example in the repo):
 RAZORPAY_KEY_ID=
 RAZORPAY_KEY_SECRET=

@@ -19,6 +19,8 @@ SUBSYSTEMS: dict[int, str] = {
     28: "Pilot input", 29: "Vibration failsafe",
     # Not ArduPilot: PX4 failsafes and failure-detector trips with no ArduPilot equivalent.
     100: "PX4 failsafe", 101: "PX4 failure detector",
+    # DJI: why the drone took over (code = DJI's FlightAction), and its own warning flags.
+    110: "DJI automatic action", 111: "DJI warning",
 }
 
 # (subsystem, code) -> (text, severity). Code 0 on a failsafe subsystem means "cleared".
@@ -60,6 +62,30 @@ ERR_TABLE: dict[tuple[int, int], tuple[str, Severity]] = {
     (101, 16): ("ESCs failed to arm", "fail"),
     (101, 64): ("Imbalanced propeller detected", "warn"),
     (101, 128): ("Motor failure detected", "fail"),
+    (110, 1): ("Low battery: failsafe return to home", "warn"),
+    (110, 2): ("Low battery: failsafe landing", "warn"),
+    (110, 3): ("Low battery for the distance: failsafe return to home", "warn"),
+    (110, 4): ("Low battery for the distance: failsafe landing", "warn"),
+    (110, 5): ("Low battery voltage: failsafe landing", "warn"),
+    (110, 6): ("Low battery voltage: failsafe return to home", "warn"),
+    (110, 7): ("Critically low battery voltage: failsafe landing", "fail"),
+    (110, 15): ("Remote signal lost: failsafe return to home", "fail"),
+    (110, 19): ("Landing to avoid the ground", "warn"),
+    (110, 20): ("Landing near an airport", "warn"),
+    (110, 21): ("Return to home too close: landed instead", "warn"),
+    (110, 22): ("Return to home too far: landed instead", "warn"),
+    (110, 28): ("Battery failsafe: forced landing", "fail"),
+    (110, 29): ("Flight controller protection: failsafe return to home", "fail"),
+    (110, 30): ("Motor blocked: failsafe landing", "fail"),
+    (110, 31): ("Forced landing requested by the app", "warn"),
+    (110, 32): ("Battery not recognised as genuine: failsafe landing", "fail"),
+    (110, 33): ("Obstacle during return to home: failsafe landing", "fail"),
+    (110, 34): ("Motion sensor (IMU) error: failsafe return to home", "fail"),
+    (111, 1): ("Motor blocked in flight", "fail"),
+    (111, 2): ("Compass error", "warn"),
+    (111, 3): ("Barometer stopped working in flight", "warn"),
+    (111, 4): ("Not enough thrust", "warn"),
+    (111, 5): ("The drone reported strong vibration", "warn"),
 }
 
 FAIL_SUBSYSTEMS = {5, 6, 8, 12, 25, 29}

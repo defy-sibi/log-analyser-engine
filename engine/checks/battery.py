@@ -9,8 +9,9 @@ class BatteryCheck(Check):
     id = "battery"
     title = "Battery"
     required = [("BAT",)]
-    threshold_keys = ["battery.low_volt", "battery.cell_low_v", "battery.cell_full_v", "battery.min_s"]
-    signals = ["BAT.Volt", "BAT.Curr"]
+    threshold_keys = ["battery.low_volt", "battery.cell_low_v", "battery.cell_full_v", "battery.min_s",
+                      "battery.cell_dev_warn", "battery.temp_warn"]
+    signals = ["BAT.Volt", "BAT.Curr", "BAT.CellMin", "BAT.CellMax"]
 
     def run(self, ctx: FlightContext) -> CheckResult:
         cfg = ctx.cfg
@@ -51,7 +52,10 @@ class BatteryCheck(Check):
         if ws:
             per_cell = f" ({min_v / cells:.2f} V per cell)" if cells else ""
             notes.append(f"Dropped to {min_v:.1f} V{per_cell} under load at {fmt_t(ws[0][0])}")
+        used_extra = self._pack_health(ctx, b, armed, flagged, notes)
         fs = err_rows(ctx, 6, {1})
+        if not len(fs):
+            fs = err_rows(ctx, 110, {7, 28})  # DJI: critically low voltage, forced landing
         if len(fs):
             flagged += flag(event_windows(fs["t"]), "fail", "battery failsafe")
             notes.insert(0, f"Battery failsafe at {fmt_t(float(fs['t'].iloc[0]))}, minimum {min_v:.1f} V")
@@ -63,7 +67,32 @@ class BatteryCheck(Check):
             metrics["used_mah"] = (round(float(b["CurrTot"].iloc[-1] - b["CurrTot"].iloc[0])), "mAh")
         if cells:
             metrics["cells_estimated"] = (cells, "count")
-        finding = notes[0] if notes else (
+        for col, name, unit, fn in (("CellDev", "max_cell_difference", "V", "max"), ("Temp", "max_temperature", "degC", "max"),
+                                    ("Cycles", "charge_cycles", "count", "max"), ("Health", "battery_health", "%", "min")):
+            if col in b.columns and b[col].notna().any():
+                metrics[name] = (round(float(getattr(b[col], fn)()), 3 if unit == "V" else 1), unit)
+        if "Packs" in b.columns and b["Packs"].max() > 1:
+            metrics["packs"] = (int(b["Packs"].max()), "count")
+        finding = "; ".join(notes[:2] if used_extra else notes[:1]) if notes else (
             f"Healthy: {start_v:.1f} V at arming, lowest {min_v:.1f} V (limit {low:.1f} V)")
         used = {"low_volt": used_low} if cells is None else {"cell_low_v": cfg.get("battery.cell_low_v")}
-        return self.result(finding, flagged, metrics=metrics, used=used)
+        return self.result(finding, flagged, metrics=metrics, used={**used, **used_extra})
+
+    @staticmethod
+    def _pack_health(ctx: FlightContext, b, armed, flagged: list, notes: list) -> dict:
+        """Cell balance and temperature, for logs whose battery reports them (DJI)."""
+        used, cfg = {}, ctx.cfg
+        for col, key, what, text in (
+            ("CellDev", "battery.cell_dev_warn", "cells {:g} V apart or more", "cells drifted {:.2f} V apart at {}"),
+            ("Temp", "battery.temp_warn", "battery at {:g} degC or more", "battery reached {:.0f} degC at {}"),
+        ):
+            if col not in b.columns:
+                continue
+            lim = cfg.value(key)
+            used[key.split(".")[1]] = cfg.get(key)
+            ws = W.where(b["t"], (b[col] >= lim) & armed, min_duration=cfg.value("battery.min_s"))
+            if ws:
+                flagged += flag(ws, "warn", what.format(lim))
+                note = text.format(float(b[col][W.mask(b["t"], ws)].max()), fmt_t(ws[0][0]))
+                notes.append(note if notes else note[0].upper() + note[1:])
+        return used

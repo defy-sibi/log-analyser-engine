@@ -60,6 +60,13 @@
     document.title = `${r.file_name} · Defy flight report`;
     $("locked").hidden = false;
     $("l-overall").classList.add(r.overall); $("l-overall").textContent = `Overall: ${LABEL[r.overall]}`;
+    const can = r.checks_available;
+    if (can.length < r.checks_total) {
+      $("l-overall").textContent += ` (${can.length} of ${r.checks_total} checks)`;
+      $("l-covers").textContent = `This kind of log supports ${can.length} of our ${r.checks_total} checks: ${can.join(", ")}. The others need ` +
+        "data that isn't in it. Unlock the report to see what those checks found, their charts, the event timeline, the PDF and, " +
+        "if the log has GPS, the flight map.";
+    }
     $("l-file").textContent = r.file_name;
     const label = `Unlock full report · ${r.total}`;
     if (r.states) {
@@ -105,12 +112,14 @@
     invoiceLink();
     const s = r.summary;
     document.title = `${r.file_name} · Defy flight report`;
-    $("r-title").textContent = `${s.vehicle} ${s.firmware}`;
+    $("r-title").textContent = `${s.vehicle} ${s.firmware}`.trim();
     const when = s.start_utc ? new Date(s.start_utc).toUTCString().replace(" GMT", " UTC") : "date not logged";
     $("r-sub").textContent = `${r.file_name} · flown ${when}`;
     const notRun = r.checks.filter((c) => c.status === "not_logged").length;
     const ov = $("r-overall"); ov.classList.add(r.overall);
-    ov.textContent = `Overall: ${LABEL[r.overall]}` + (r.overall === "pass" && notRun ? ` (${notRun} not run)` : "");
+    const missing = r.checks.filter((c) => c.unavailable).length;
+    ov.textContent = `Overall: ${LABEL[r.overall]}` + (missing ? ` (${r.checks.length - notRun} of ${r.checks.length} checks)`
+      : r.overall === "pass" && notRun ? ` (${notRun} not run)` : "");
     const pdf = $("r-pdf");
     pdf.addEventListener("click", async () => {
       pdf.disabled = true; pdf.textContent = "Preparing PDF…";
@@ -121,7 +130,7 @@
     r.notes.forEach((n) => $("r-notes").append(el("div", { class: "banner", text: n })));
 
     const stats = [
-      ["Log length", mmss(s.duration_s)], ["Armed", mmss(s.armed_s)],
+      ["Log length", mmss(s.duration_s)], [s.autopilot === "DJI" ? "Motors on" : "Armed", mmss(s.armed_s)],
       ["Max altitude", s.max_alt_m != null ? `${s.max_alt_m} m` : "—"],
       ["Distance", s.distance_m != null ? `${Math.round(s.distance_m)} m` : "—"],
       ["Max speed", s.max_speed_ms != null ? `${s.max_speed_ms} m/s` : "—"],
@@ -129,12 +138,23 @@
     ];
     stats.forEach(([k, v]) => $("r-stats").append(el("div", { class: "stat" }, el("small", { text: k }), el("b", { text: v }))));
 
-    r.checks.forEach((c) => $("r-checks").append(checkCard(c, r)));
+    r.checks.filter((c) => !c.unavailable).forEach((c) => $("r-checks").append(checkCard(c, r)));
+    if (missing) {
+      $("r-checks").append(el("p", { class: "unavailable-head", text: `Not available for ${s.autopilot} logs` }));
+      r.checks.filter((c) => c.unavailable).forEach((c) => $("r-checks").append(unavailableCard(c)));
+    }
     timeline(r.events, s.duration_s);
     flightMap(r).catch(() => { $("r-mapsec").hidden = true; });
     const exp = r.expires_at ? new Date(r.expires_at).toUTCString().slice(0, 16) : "never";
     $("r-footer").textContent = `Engine v${r.engine_version} · thresholds ${r.thresholds_version} · ` +
       `report expires ${exp} · A screening aid, not an airworthiness inspection.`;
+  }
+
+  // Nothing to open: the log never has this data, so the card only says why.
+  function unavailableCard(c) {
+    return el("article", { class: "check unavailable" }, el("div", { class: "row" },
+      el("span", { class: "pill", text: "Not available" }),
+      el("div", {}, el("div", { class: "title", text: c.title }), el("div", { class: "finding", text: c.finding }))));
   }
 
   function checkCard(c, r) {

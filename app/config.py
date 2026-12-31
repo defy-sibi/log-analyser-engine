@@ -35,6 +35,9 @@ class Settings(BaseSettings):
                          "{z}/{y}/{x}")
     map_attribution: str = "Imagery © Esri, Maxar, Earthstar Geographics, and the GIS User Community"
     map_max_zoom: int = 18
+    # DJI flight records (.txt): accepted when this is set. It is the "SDK key" of an "Open API" app at
+    # developer.dji.com, and unlocks the encrypted ones. Only the locked keys inside a log are sent to DJI.
+    dji_api_key: str = Field(default="", repr=False)
     # Paywall (app/payments.py): on when one provider's two values are set, otherwise every report is free.
     razorpay_key_id: str = ""  # India: UPI, cards, netbanking, in INR
     razorpay_key_secret: str = Field(default="", repr=False)
@@ -63,6 +66,10 @@ class Settings(BaseSettings):
     smtp_user: str = ""
     smtp_password: str = ""
     alert_email_from: str = ""
+
+    @property
+    def dji(self) -> bool:
+        return bool(self.dji_api_key.strip())
 
     @model_validator(mode="after")
     def _check_paywall(self):

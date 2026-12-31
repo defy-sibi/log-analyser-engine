@@ -181,3 +181,14 @@ def test_bad_settings_are_refused(tmp_path, bad):
 
 def test_secret_stays_out_of_logs(tmp_path):
     assert SECRET not in repr(settings(tmp_path))
+
+
+def test_locked_dji_report_says_which_checks_it_covers(tmp_path, rz):
+    from tests.djilog import make_dji_flight
+    with TestClient(create_app(settings(tmp_path, dji_api_key="k"))) as c:
+        rid = upload(c, make_dji_flight(tmp_path / "f.txt", version=10)).json()["report_id"]
+        wait_done(c, rid)
+        d = c.get(f"/api/reports/{rid}").json()
+        assert d["locked"] and d["checks_total"] == 8
+        assert sorted(d["checks_available"]) == ["Battery", "Events and failsafes", "GPS"]
+        assert "We send it the locked keys" in c.get("/privacy").text and "DJI drone" in c.get("/terms").text

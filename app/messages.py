@@ -9,6 +9,11 @@ MESSAGES: dict[str, str] = {
     "NOT_DATAFLASH": "This file isn't an ArduPilot (.bin) or PX4 (.ulg) flight log.",
     "RATE_LIMITED": "Too many uploads from your network. Try again in an hour.",
     "BUSY": "The analyser is busy. Try again in a minute.",
+    # upload, when DJI logs are accepted too
+    "NO_FILE_DJI": "Choose a .bin, .ulg or DJI .txt log file to upload.",
+    "NOT_BIN_DJI": "Upload an ArduPilot log (.bin), a PX4 log (.ulg) or a DJI flight record (.txt). "
+                   "DJI's .DAT files aren't supported.",
+    "NOT_DATAFLASH_DJI": "This file isn't an ArduPilot (.bin), PX4 (.ulg) or DJI (.txt) flight log.",
     # report access
     "NOT_FOUND": "This report doesn't exist or has expired.",
     "NOT_READY": "This report is still being prepared.",
@@ -24,6 +29,8 @@ MESSAGES: dict[str, str] = {
     "BUYER_LETTERS": "Please use English letters for the name and address.",
     # jobs
     "UNSUPPORTED_VEHICLE": "This looks like a {vehicle} log. Defy supports multicopters only, on ArduCopter or PX4.",
+    "DJI_UNAVAILABLE": "DJI logs are encrypted, and DJI's service didn't unlock this one. Please upload it again in a few minutes.",
+    "DJI_TOO_NEW": "This DJI log uses a newer format than we can read yet.",
     "PARSE_FAILED": "We couldn't read this log. It may be corrupted.",
     "NO_FLIGHT": "The drone was never armed in this log.",
     "TIMEOUT": "Analysis took too long. Try a shorter log.",
@@ -33,7 +40,9 @@ MESSAGES: dict[str, str] = {
 }
 
 
-def message(code: str, **kw) -> str:
+def message(code: str, dji: bool = False, **kw) -> str:
+    if dji and f"{code}_DJI" in MESSAGES:
+        code = f"{code}_DJI"
     text = MESSAGES.get(code, MESSAGES["INTERNAL"])
     try:
         return text.format(**kw)

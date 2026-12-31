@@ -67,6 +67,7 @@ def flight_summary(ctx: FlightContext) -> FlightSummary:
 
     return FlightSummary(
         vehicle=log.meta.vehicle,
+        autopilot=log.meta.autopilot,
         firmware=log.meta.firmware,
         firmware_ok=log.meta.firmware_ok,
         start_utc=log.meta.start_utc,

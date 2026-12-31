@@ -6,7 +6,7 @@ import logging
 import multiprocessing as mp
 import os
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from app import observe, repo
@@ -27,6 +27,7 @@ class JobSpec:
     ttl_days: int
     memory_mb: int
     file_name: str = ""
+    dji_api_key: str = field(default="", repr=False)
     obs: observe.ObsConfig | None = None  # set: the job process logs to the same files and alerts
 
 
@@ -80,7 +81,7 @@ def run_job(spec: JobSpec) -> None:
             with engine.begin() as c:
                 repo.set_progress(c, spec.report_id, "parsing", 0)
             report = analyse(spec.path, on_progress=ProgressWriter(engine, spec.report_id),
-                             report_id=spec.report_id)
+                             report_id=spec.report_id, dji_api_key=spec.dji_api_key)
             with engine.begin() as c:
                 repo.save_result(c, spec.report_id, report, repo.now(), spec.ttl_days)
                 repo.record_job_stats(c, created_at=spec.created_at, file_size=spec.file_size, status="done",
@@ -120,7 +121,8 @@ class JobRunner:
 
     def spec(self, report_id: str, path: Path, created_at: str, file_size: int, file_name: str = "") -> JobSpec:
         return JobSpec(report_id, str(path), created_at, file_size, self.s.database_url,
-                       self.s.result_ttl_days, self.s.job_memory_mb, file_name, self.s.obs_config())
+                       self.s.result_ttl_days, self.s.job_memory_mb, file_name, self.s.dji_api_key.strip(),
+                       self.s.obs_config())
 
     async def submit(self, spec: JobSpec) -> None:
         await self.queue.put(spec)
