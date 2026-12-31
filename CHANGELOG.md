@@ -1,0 +1,62 @@
+# Changelog
+
+Newest first. Each version is a git tag, and the date is the day it was tagged.
+
+## v0.6.0 (2026-12-31)
+
+- **Added:** DJI flight records (`.txt`). GPS, battery, and events and failsafes are checked. The other five
+  checks are greyed out as "Not available", each with its reason, on the page and in the PDF.
+- **Added:** for DJI batteries, the difference between cells, temperature, charge cycles and health.
+- **Changed:** the overall result says how many checks ran when some aren't available, such as "Pass (3 of 8 checks)".
+  The locked page also lists the checks covered before anyone pays.
+- **Setup:** off until `DJI_API_KEY` is set. Only the log's locked keys, its version and its department number are
+  sent to DJI, never the flight.
+- **Known limits:** DJI warning limits are starting values, not yet calibrated on real flights with faults.
+
+## v0.5.3 (2026-12-26)
+
+- **Changed:** PX4 reports name the EKF limit "test ratio", as PX4 does, instead of "variance".
+
+## v0.5.2 (2026-12-24)
+
+- **Changed:** the seller's GSTIN is shown only on invoices, not on the public pages.
+
+## v0.5.1 (2026-12-24)
+
+- **Changed:** the seller's phone number is optional.
+- **Fixed:** missing or wrong business details no longer stop the site from starting.
+
+## v0.5.0 (2026-12-24)
+
+- **Added:** 18% GST on top of the report price with Razorpay. Buyers give their state, and optionally a name or GSTIN.
+- **Added:** a numbered GST invoice for each payment, with a PDF download, and a credit note for each Razorpay refund.
+- **Added:** contact, terms, privacy and refund pages, shown once the `SELLER_` settings are filled in.
+- **Added:** `python -m app.invoices` exports invoices and credit notes as CSV.
+- **Fixed:** cleanup no longer deletes a log that is still being uploaded.
+
+## v0.4.0 (2026-12-23)
+
+- **Added:** a paywall. Uploading and the overall result stay free; one payment unlocks the full report. It uses
+  Razorpay (UPI, cards, netbanking), with PayPal as an alternative, and is off until keys are set.
+- **Added:** payments are rechecked when a locked report is opened and every hour, so closing the tab doesn't lose a
+  paid report.
+- Reports made before the paywall stay open.
+
+## v0.3.1 (2026-12-20)
+
+- **Added:** an upload progress bar with a cancel button.
+
+## v0.3.0 (2026-12-20)
+
+- **Added:** a flight map on satellite imagery.
+- **Changed:** PX4 limits calibrated on 200 public Flight Review logs, which cut false alarms on healthy flights. The
+  README's "Thresholds" section has the numbers.
+
+## v0.2.0 (2026-12-19)
+
+First tagged version.
+
+- Eight health checks for ArduPilot Copter (`.bin`) and PX4 multicopter (`.ulg`) logs, with charts, an event timeline
+  and a PDF.
+- Crash details saved to files for troubleshooting.
+- Server setup script, and releases built from version tags.
