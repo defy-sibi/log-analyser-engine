@@ -12,6 +12,12 @@ Newest first. Each version is a git tag, and the date is the day it was tagged.
 - **Fixed:** garbled timestamps in damaged logs no longer stretch the flight or cause false warnings. The report notes
   that the log is damaged.
 - **Fixed:** infinite readings, and events or modes with a blank code, no longer crash a check or lose the report.
+- **Fixed:** the EKF check now warns on ArduPilot's height variance, so altimeter faults are no longer missed. It is a
+  warning only, because ArduPilot's own EKF failsafe doesn't count height.
+- **Fixed:** a healthy check no longer quotes a reading past its limit without saying why it passed, such as "brief dips
+  to 10.1 V (never under 10.5 V for 2 s or longer)".
+- **Fixed:** the page and the PDF show each unit with the same decimals: 116.8 A instead of 117 A, 12.00 V instead of
+  12 V, and "<0.01" instead of 0 for a tiny reading.
 - **Changed:** PX4's "-1" for an unmeasured current is left out instead of shown as -1 A and 0 mAh.
 
 ## v0.6.0 (2026-12-31)

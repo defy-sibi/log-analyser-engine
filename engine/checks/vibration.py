@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 
 from engine import windows as W
-from engine.checks.base import Check, blank_share, blanks_note, flag, fmt_t, is_blank, join, primary
+from engine.checks.base import Check, blank_share, blanks_note, flag, fmt_t, is_blank, join, primary, shown
 from engine.models import CheckResult, FlightContext
 
 AXES = ("VibeX", "VibeY", "VibeZ", "Vibe")  # Vibe: PX4's single accel_vibration_metric
@@ -88,15 +88,15 @@ class VibrationCheck(Check):
             own = [f.start_s for f in level_flags if f.note.startswith(_name(worst_axis))]
             first = min(own or [f.start_s for f in level_flags])
             over_s = over[worst_axis] or W.total(W.union([(f.start_s, f.end_s) for f in level_flags]))
-            finding = (f"{_name(worst_axis)} peaked at {peaks[worst_axis]:.{nd}f} m/s/s, above {warn:g} "
+            finding = (f"{_name(worst_axis)} peaked at {shown(peaks[worst_axis], nd, warn)} m/s/s, above {warn:g} "
                        f"for {over_s:.0f} s from {fmt_t(first)}{clip_note}")
         elif worst_axis and peaks[worst_axis] > warn:
             where = "" if worst_axis == "Vibe" else f" on {worst_axis[-1]}"
-            finding = (f"Brief spikes to {peaks[worst_axis]:.{nd}f} m/s/s{where}, never above "
+            finding = (f"Brief spikes to {shown(peaks[worst_axis], nd, warn)} m/s/s{where}, never above "
                        f"{warn:g} for {min_s:g} s or longer{clip_note}")
         elif worst_axis:
             what = "Vibration level" if worst_axis == "Vibe" else join([_name(a) for a in peaks]) if blank else "All axes"
-            finding = f"{what} under {warn:g} m/s/s (peak {peaks[worst_axis]:.{nd}f}){clip_note}"
+            finding = f"{what} under {warn:g} m/s/s (peak {shown(peaks[worst_axis], nd, warn)}){clip_note}"
         elif blank and not flagged:
             return self.all_blank(
                 "vibration entries", "the vibration sensor wasn't reporting, or the log is damaged",

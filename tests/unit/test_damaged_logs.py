@@ -21,7 +21,7 @@ from tests.synth_px4 import make_px4_flight
 # Blank these and the check has nothing left to judge.
 NEEDS = {
     "ardupilot": {"vibration": ("VIBE", ["VibeX", "VibeY", "VibeZ"]), "gps": ("GPS", ["NSats", "HDop"]),
-                  "ekf": ("XKF4", ["SV", "SP", "SM"]), "attitude": ("ATT", ["Roll", "Pitch"]),
+                  "ekf": ("XKF4", ["SV", "SP", "SH", "SM"]), "attitude": ("ATT", ["Roll", "Pitch"]),
                   "motors": ("RCOU", ["C1", "C2", "C3", "C4"]), "battery": ("BAT", ["Volt"])},
     "px4": {"vibration": ("VIBE", ["Vibe"]), "gps": ("GPS", ["NSats", "HDop"]), "ekf": ("XKF4", ["SV", "SP", "SH", "SM"]),
             "attitude": ("ATT", ["DesRoll", "DesPitch"]), "battery": ("BAT", ["Volt"])},

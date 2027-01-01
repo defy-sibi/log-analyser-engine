@@ -4,6 +4,7 @@ import pandas as pd
 import pytest
 
 from engine.checks.attitude import AttitudeCheck
+from engine.checks.base import shown
 from engine.checks.battery import BatteryCheck
 from engine.checks.ekf import EkfCheck
 from engine.checks.failsafes import FailsafeCheck
@@ -78,8 +79,8 @@ def test_gps_short_dip_ignored():
 
 
 # ---------------------------------------------------------------- ekf
-def xkf4(sv=noise(0.1, 0.02), sp=noise(0.1, 0.02), sm=noise(0.1, 0.02)):
-    return series(T, C=0, SV=sv, SP=sp, SH=0.05, SM=sm)
+def xkf4(sv=noise(0.1, 0.02), sp=noise(0.1, 0.02), sm=noise(0.1, 0.02), sh=const(0.05)):
+    return series(T, C=0, SV=sv, SP=sp, SH=sh, SM=sm)
 
 
 def test_ekf_pass_warn_fail():
@@ -205,6 +206,34 @@ def test_battery_skips_blank_current_samples():
 
 def test_battery_not_logged_when_no_monitor():
     assert statuses(BatteryCheck(), make_ctx({"BAT": bat(const(0))})) == Status.NOT_LOGGED
+
+
+# ---------------------------------------------------------------- readings next to their limits
+@pytest.mark.parametrize("value, nd, limit, text", [
+    (10.1, 1, 10.5, "10.1"), (13.96, 1, 14, "13.96"), (29.7, 0, 30, "29.7"), (30.2, 0, 30, "30.2"), (2.0, 1, 2, "2.0"),
+    (0.004, 2, 0.8, "under 0.01"), (0.0, 2, 0.8, "0.00"), (0.3, 0, 10, "under 1")])
+def test_rounding_never_moves_a_reading_onto_its_limit(value, nd, limit, text):
+    assert shown(value, nd, limit) == text
+
+
+def test_ardupilot_height_variance_warns_but_never_fails():
+    high = step(0.1, 2, at=50, until=60)
+    r = EkfCheck().run(make_ctx({"XKF4": xkf4(sh=high)}))
+    assert r.status == Status.WARN and "Height variance above 0.8" in r.finding
+    both = EkfCheck().run(make_ctx({"XKF4": xkf4(sv=high, sh=high)}))
+    assert both.status == Status.WARN  # velocity alone doesn't fail, and height isn't counted
+
+
+def test_passes_explain_brief_readings_past_their_limit():
+    r = BatteryCheck().run(make_ctx({"BAT": bat(step(16, 13.1, at=100, until=101))}, params={"BATT_LOW_VOLT": 14}))
+    assert r.status == Status.PASS and "brief dips to 13.1 V (never under 14.0 V for 2 s or longer)" in r.finding
+    r = EkfCheck().run(make_ctx({"XKF4": xkf4(sm=step(0.1, 1.15, at=50, until=50.2))}))
+    assert r.status == Status.PASS and "brief peaks of up to 1.15 (never above 0.8 for 0.5 s or longer)" in r.finding
+    r = GpsCheck().run(make_ctx({"GPS": gps(nsats=step(18, 0, at=100, until=102))}))
+    assert r.status == Status.PASS and "satellites briefly dropped to 0 (never below 12 for 5 s or longer)" in r.finding
+    att = series(T, DesRoll=const(0), Roll=step(0, 37, at=100, until=100.3), DesPitch=const(0), Pitch=const(0))
+    r = AttitudeCheck().run(make_ctx({"ATT": att}))
+    assert r.status == Status.PASS and "brief errors of up to 37° (never over 10° for 1 s or longer)" in r.finding
 
 
 # ---------------------------------------------------------------- registry

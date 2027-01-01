@@ -16,7 +16,7 @@
     return n;
   };
   const mmss = (s) => { s = Math.round(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
-  const fmtNum = (v) => (typeof v === "number" ? (Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 100) / 100) : v);
+  const { reading, limit } = window.DefyFormat;
 
   async function poll() {
     try {
@@ -131,9 +131,9 @@
 
     const stats = [
       ["Log length", mmss(s.duration_s)], [s.autopilot === "DJI" ? "Motors on" : "Armed", mmss(s.armed_s)],
-      ["Max altitude", s.max_alt_m != null ? `${s.max_alt_m} m` : "—"],
+      ["Max altitude", reading(s.max_alt_m, "m")],
       ["Distance", s.distance_m != null ? `${Math.round(s.distance_m)} m` : "—"],
-      ["Max speed", s.max_speed_ms != null ? `${s.max_speed_ms} m/s` : "—"],
+      ["Max speed", reading(s.max_speed_ms, "m/s")],
       ["Battery used", s.battery_used_mah != null ? `${Math.round(s.battery_used_mah)} mAh` : "—"],
     ];
     stats.forEach(([k, v]) => $("r-stats").append(el("div", { class: "stat" }, el("small", { text: k }), el("b", { text: v }))));
@@ -177,11 +177,11 @@
   async function fillDetail(detail, c, r) {
     const m = el("div", { class: "metrics" });
     Object.entries(c.metrics || {}).forEach(([k, [v, unit]]) =>
-      m.append(el("span", {}, `${k.replace(/_/g, " ")}: `, el("b", { text: `${fmtNum(v)} ${unit}`.trim() }))));
+      m.append(el("span", {}, `${k.replace(/_/g, " ")}: `, el("b", { text: reading(v, unit, k) }))));
     Object.entries(c.thresholds_used || {}).forEach(([k, t]) => {
       if (t.value == null) return;
       const src = t.source === "log_param" ? `from ${t.param}` : t.source === "ardupilot_docs" ? "ArduPilot docs" : t.source === "px4_flight_review" ? "PX4 Flight Review" : "Defy starting value";
-      m.append(el("span", {}, `${k.replace(/_/g, " ")} limit: `, el("b", { text: `${fmtNum(t.value)} ${t.unit}` }), ` (${src})`));
+      m.append(el("span", {}, `${k.replace(/_/g, " ")} limit: `, el("b", { text: `${limit(t.value)} ${t.unit}` }), ` (${src})`));
     });
     detail.append(m);
     if (c.signals && c.signals.length) {

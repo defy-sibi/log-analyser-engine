@@ -104,7 +104,7 @@ class MotorCheck(Check):
         elif imbalance_note:
             finding = imbalance_note
         elif "max_deviation" in metrics:
-            finding = f"Motors balanced: within {metrics['max_deviation'][0]:.0f}% of each other in steady flight"
+            finding = f"Motors balanced: within {max(1, round(metrics['max_deviation'][0]))}% of each other in steady flight"
         else:
             finding = f"No motor saturation; {self._no_balance(ctx)}"
         used = {"sat_level": cfg.get("motors.sat_level"), "imbalance": cfg.get("motors.imbalance")}

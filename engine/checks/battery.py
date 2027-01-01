@@ -11,6 +11,7 @@ from engine.checks.base import (
     fmt_t,
     is_blank,
     primary,
+    shown,
 )
 from engine.models import CheckResult, FlightContext
 
@@ -57,20 +58,22 @@ class BatteryCheck(Check):
                 cells = configured
             low = cells * cfg.value("battery.cell_low_v")
 
+        limit = f"{low:.{1 if abs(low - round(low, 1)) < 0.005 else 2}f} V"
         flagged, notes = [], []
         ws = W.where(b["t"], (b["Volt"] < low) & armed, min_duration=cfg.value("battery.min_s"))
-        flagged += flag(ws, "warn", f"voltage under {low:.1f} V")
+        flagged += flag(ws, "warn", f"voltage under {limit}")
         min_v = float(volt.min())
+        lowest = f"{shown(min_v, 1, low)} V"
         if ws:
             per_cell = f" ({min_v / cells:.2f} V per cell)" if cells else ""
-            notes.append(f"Dropped to {min_v:.1f} V{per_cell} under load at {fmt_t(ws[0][0])}")
+            notes.append(f"Dropped to {lowest}{per_cell} under load at {fmt_t(ws[0][0])}")
         used_extra = self._pack_health(ctx, b, armed, flagged, notes)
         fs = err_rows(ctx, 6, {1})
         if not len(fs):
             fs = err_rows(ctx, 110, {7, 28})  # DJI: critically low voltage, forced landing
         if len(fs):
             flagged += flag(event_windows(fs["t"]), "fail", "battery failsafe")
-            notes.insert(0, f"Battery failsafe at {fmt_t(float(fs['t'].iloc[0]))}, minimum {min_v:.1f} V")
+            notes.insert(0, f"Battery failsafe at {fmt_t(float(fs['t'].iloc[0]))}, minimum {lowest}")
 
         metrics = {"start_v": (round(start_v, 2), "V"), "min_v": (round(min_v, 2), "V")}
         # Without a current sensor ArduPilot leaves these blank: show them only when something was measured.
@@ -90,8 +93,13 @@ class BatteryCheck(Check):
                 metrics[name] = (round(float(getattr(b[col], fn)()), 3 if unit == "V" else 1), unit)
         if "Packs" in b.columns and b["Packs"].max() > 1:
             metrics["packs"] = (int(b["Packs"].max()), "count")
-        finding = "; ".join(notes[:2] if used_extra else notes[:1]) if notes else (
-            f"Healthy: {start_v:.1f} V at arming, lowest {min_v:.1f} V (limit {low:.1f} V)")
+        if notes:
+            finding = "; ".join(notes[:2] if used_extra else notes[:1])
+        elif ((b["Volt"] < low) & armed).any():
+            finding = (f"Healthy: {start_v:.1f} V at arming, with brief dips to {lowest} (never under {limit} for "
+                       f"{cfg.value('battery.min_s'):g} s or longer)")
+        else:
+            finding = f"Healthy: {start_v:.1f} V at arming, lowest {lowest} (limit {limit})"
         finding += blanks_note([], {"battery voltage": blank_share(b["Volt"], armed)})
         used = {"low_volt": used_low} if cells is None else {"cell_low_v": cfg.get("battery.cell_low_v")}
         return self.result(finding, flagged, metrics=metrics, used={**used, **used_extra})

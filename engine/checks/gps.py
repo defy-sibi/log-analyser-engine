@@ -12,7 +12,9 @@ from engine.checks.base import (
     flag,
     fmt_t,
     is_blank,
+    join,
     primary,
+    shown,
 )
 from engine.models import CheckResult, FlightContext
 
@@ -80,15 +82,27 @@ class GpsCheck(Check):
             if len(notes) > 1:
                 finding += f"; {notes[1]}"
         elif metrics:
-            parts = []
+            parts, brief = [], []  # brief: past its limit, but never for long enough to warn
             if "min_sats" in metrics:
-                parts.append(f"at least {metrics['min_sats'][0]} satellites")
+                n = metrics["min_sats"][0]
+                if n < sats_lim:
+                    brief.append(f"satellites briefly dropped to {n} (never below {sats_lim:g} for {min_s:g} s or longer)")
+                else:
+                    parts.append(f"at least {n} satellites")
             if "max_hdop" in metrics:
-                parts.append(f"HDop at most {metrics['max_hdop'][0]:.1f}")
+                worst = float(g["HDop"][armed].max())
+                if worst > hdop_lim:
+                    brief.append(f"HDop briefly rose to {shown(worst, 1, hdop_lim)} (never above {hdop_lim:g} for {min_s:g} s or longer)")
+                else:
+                    parts.append(f"HDop at most {shown(metrics['max_hdop'][0], 1, hdop_lim)}")
             if "min_signal_level" in metrics:
                 level = metrics["min_signal_level"][0]
-                parts.append(f"signal level {'' if level == 5 else 'at least '}{level} of 5")
-            finding = ("Healthy: " + " and ".join(parts)) if parts else "GPS healthy"
+                if level < cfg.value("gps.level_warn"):
+                    brief.append(f"signal level briefly dropped to {level} of 5 (never below {cfg.value('gps.level_warn'):g} for "
+                                 f"{min_s:g} s or longer)")
+                else:
+                    parts.append(f"signal level {'' if level == 5 else 'at least '}{level} of 5")
+            finding = ("Healthy: " + join(parts + brief)) if parts or brief else "GPS healthy"
         elif nothing_left:
             return self.all_blank(
                 "GPS entries", "the GPS receiver wasn't sending data, or the log is damaged",

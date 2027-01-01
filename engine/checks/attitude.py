@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 
 from engine import windows as W
-from engine.checks.base import Check, blanks_note, flag, fmt_t
+from engine.checks.base import Check, blanks_note, flag, fmt_t, shown
 from engine.models import CheckResult, FlightContext
 
 
@@ -59,7 +59,11 @@ class AttitudeCheck(Check):
         else:
             worst = max((v[0] for k, v in metrics.items() if k.startswith("max_err")), default=0.0)
             who = "Roll and pitch" if len(metrics) > 2 else "Roll" if "max_err_roll" in metrics else "Pitch"
-            finding = f"{who} followed the commands (max error {worst:.0f}°)"
+            if worst > warn:
+                finding = (f"{who} followed the commands, apart from brief errors of up to {shown(worst, 0, warn)}° (never over "
+                           f"{warn:g}° for {cfg.value('attitude.warn_min_s'):g} s or longer)")
+            else:
+                finding = f"{who} followed the commands (max error {shown(worst, 0, warn)}°)"
         finding += blanks_note(blank, {})
         used = {"warn_deg": cfg.get("attitude.warn_deg"), "fail_deg": cfg.get("attitude.fail_deg")}
         return self.result(finding, flagged, metrics=metrics, used=used)

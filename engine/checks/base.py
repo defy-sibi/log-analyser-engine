@@ -81,6 +81,19 @@ def blanks_note(blank: list[str], shares: dict[str, float]) -> str:
     return out
 
 
+def shown(value: float, nd: int, limit: float | None = None) -> str:
+    """A reading as text. It gets more decimals when rounding would put it on or past `limit`, and never rounds to 0."""
+    if limit is not None:
+        for n in range(nd, nd + 3):
+            text = float(f"{value:.{n}f}")
+            if (text > limit, text < limit) == (value > limit, value < limit):
+                nd = n
+                break
+    if value > 0 and float(f"{value:.{nd}f}") == 0:
+        return f"under {10 ** -nd:.{nd}f}"
+    return f"{value:.{nd}f}"
+
+
 def flag(ws: list[Window], severity: str, note: str | None = None) -> list[Flagged]:
     return [Flagged(start_s=round(s, 2), end_s=round(e, 2), severity=severity, note=note) for s, e in ws]
 

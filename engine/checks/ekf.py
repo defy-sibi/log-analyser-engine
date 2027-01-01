@@ -3,10 +3,10 @@ from __future__ import annotations
 import numpy as np
 
 from engine import windows as W
-from engine.checks.base import Check, blank_share, blanks_note, err_rows, event_windows, flag, fmt_t, join
+from engine.checks.base import Check, blank_share, blanks_note, err_rows, event_windows, flag, fmt_t, join, shown
 from engine.models import CheckResult, FlightContext
 
-VARIANCES = {"SV": "velocity", "SP": "position", "SM": "compass"}
+VARIANCES = {"SV": "velocity", "SP": "position", "SH": "height", "SM": "compass"}
 PX4_RATIOS = {"SV": "velocity", "SP": "position", "SH": "height", "SM": "heading"}
 
 
@@ -41,7 +41,9 @@ class EkfCheck(Check):
         flagged, notes, metrics = [], [], {}
 
         if over:
-            count = np.sum(np.vstack(list(over.values())), axis=0)
+            # ArduPilot's own EKF failsafe never counts height, so there it can only warn.
+            counted = [m for k, m in over.items() if px4 or k != "SH"]
+            count = np.sum(np.vstack(counted), axis=0) if counted else np.zeros(len(k4))
             fail_w = W.where(k4["t"], count >= 2, min_duration=cfg.value("ekf.fail_min_s"))
             flagged += flag(fail_w, "fail", f"two {word}s above {thr:g}")
             if fail_w:
@@ -56,7 +58,7 @@ class EkfCheck(Check):
                 seen = k4[k][span]
                 seen = seen[np.isfinite(seen)]  # PX4 can log infinity for a moment: it counts above, but isn't a peak to quote
                 if len(seen):
-                    metrics[f"max_{k.lower()}"] = (round(float(seen.max()), 2), "ratio")
+                    metrics[f"max_{k.lower()}"] = (round(float(seen.max()), 4), "ratio")
 
         for subsys, codes, sev, text in ((16, {2}, "fail", "EKF filter fault" if px4 else "EKF bad variance"),
                                          (17, {1}, "fail", "EKF failsafe"),
@@ -91,7 +93,13 @@ class EkfCheck(Check):
             return self._nothing_to_judge(px4, bool(unused), word)
         else:
             peak = max((v[0] for v in metrics.values() if v[1] == "ratio"), default=0)
-            finding = f"Healthy: {word}s peaked at {peak:.2f}, threshold {thr:g}"
+            if any(m.any() for m in over.values()):
+                # Infinity is over the limit too, but it isn't a peak to quote.
+                spikes = f"peaks of up to {shown(peak, 2, thr)}" if peak > thr else "spikes"
+                finding = (f"Healthy: {word}s stayed within the threshold apart from brief {spikes} (never above {thr:g} for "
+                           f"{cfg.value('ekf.warn_min_s'):g} s or longer)")
+            else:
+                finding = f"Healthy: {word}s peaked at {shown(peak, 2, thr)}, threshold {thr:g}"
         if unused and px4:
             finding += f"; {' and '.join(names[k] for k in unused)} not fused (no GPS or other aiding)"
         elif not px4:

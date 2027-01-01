@@ -31,7 +31,7 @@
     "≥": ">=", "≤": "<=", "→": "->", "›": ">" };
   const latin = (t) => String(t ?? "").replace(/[^\x00-\xff]/g, (c) => SUBS[c] || "?");
   const mmss = (s) => { s = Math.round(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
-  const num = (v) => (typeof v === "number" ? (Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 100) / 100) : v ?? "-");
+  const { reading, limit } = window.DefyFormat;
 
   async function chartImage(data, duration) {
     const traces = data.lines.map((l, i) => ({ x: l.t, y: l.y, name: l.name, type: "scatter", mode: "lines",
@@ -108,9 +108,9 @@
     // Stats grid (3 x 2)
     const stats = [
       ["LOG LENGTH", mmss(s.duration_s)], [s.autopilot === "DJI" ? "MOTORS ON" : "ARMED", mmss(s.armed_s)],
-      ["MAX ALTITUDE", s.max_alt_m != null ? `${s.max_alt_m} m` : "-"],
+      ["MAX ALTITUDE", reading(s.max_alt_m, "m")],
       ["DISTANCE", s.distance_m != null ? `${Math.round(s.distance_m)} m` : "-"],
-      ["MAX SPEED", s.max_speed_ms != null ? `${s.max_speed_ms} m/s` : "-"],
+      ["MAX SPEED", reading(s.max_speed_ms, "m/s")],
       ["BATTERY USED", s.battery_used_mah != null ? `${Math.round(s.battery_used_mah)} mAh` : "-"],
     ];
     need(30);
@@ -132,9 +132,9 @@
       font(11, "bold", c.unavailable ? MUTED : INK); doc.text(latin(c.title), M + pw + 4, y + 4.2);
       y += 8;
       para(c.finding, 9.5, "normal", c.unavailable ? MUTED : INK);
-      const bits = Object.entries(c.metrics || {}).map(([k, [v, u]]) => `${k.replace(/_/g, " ")}: ${num(v)} ${u}`.trim());
+      const bits = Object.entries(c.metrics || {}).map(([k, [v, u]]) => `${k.replace(/_/g, " ")}: ${reading(v, u, k)}`);
       Object.entries(c.thresholds_used || {}).forEach(([k, t]) => {
-        if (t.value != null) bits.push(`${k.replace(/_/g, " ")} limit: ${num(t.value)} ${t.unit} (${t.param ? `from ${t.param}` : SRC[t.source] || t.source})`);
+        if (t.value != null) bits.push(`${k.replace(/_/g, " ")} limit: ${limit(t.value)} ${t.unit} (${t.param ? `from ${t.param}` : SRC[t.source] || t.source})`);
       });
       if (bits.length) { y += 1; para(bits.join("   ·   "), 8, "normal", MUTED); }
       if (c.signals && c.signals.length) {

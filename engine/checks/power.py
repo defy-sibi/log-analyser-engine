@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from engine import windows as W
-from engine.checks.base import Check, blank_share, blanks_note, err_rows, flag, is_blank
+from engine.checks.base import Check, blank_share, blanks_note, err_rows, flag, is_blank, shown
 from engine.models import CheckResult, FlightContext
 
 
@@ -25,12 +25,12 @@ class PowerCheck(Check):
             rng = float(vcc.max() - vcc.min())
             metrics = {"vcc_min": (round(float(vcc.min()), 2), "V"),
                        "vcc_max": (round(float(vcc.max()), 2), "V"),
-                       "vcc_range": (round(rng, 2), "V")}
+                       "vcc_range": (round(rng, 4), "V")}
             if rng > lim:
                 lo_t = float(powr["t"][m][vcc.idxmin()]) if m.any() else float(powr["t"].iloc[0])
                 flagged += flag([(max(0.0, lo_t - 2), lo_t + 2)], "warn",
-                                f"board voltage varied {rng:.2f} V")
-                notes.append(f"Board voltage varied by {rng:.2f} V (more than {lim:g} V), "
+                                f"board voltage varied {shown(rng, 2, lim)} V")
+                notes.append(f"Board voltage varied by {shown(rng, 2, lim)} V (more than {lim:g} V), "
                              f"dipping to {vcc.min():.2f} V")
 
         ctun = ctx.table("CTUN")
@@ -47,7 +47,7 @@ class PowerCheck(Check):
         if notes:
             finding = notes[0]
         elif "vcc_range" in metrics:
-            finding = f"Board voltage steady ({metrics['vcc_range'][0]:.2f} V range)"
+            finding = f"Board voltage steady ({shown(metrics['vcc_range'][0], 2, lim)} V range)"
         elif blank:
             finding = ("No sign of power loss in flight, but dips in board voltage couldn't be checked: those readings are "
                        "blank. Likely causes: this board doesn't measure its own voltage, or the log is damaged")
