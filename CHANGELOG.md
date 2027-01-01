@@ -2,7 +2,7 @@
 
 Newest first. Each version is a git tag, and the date is the day it was tagged.
 
-## Unreleased
+## v0.6.1 (2027-01-01)
 
 - **Fixed:** the battery check no longer crashes on ArduPilot logs that record voltage but not current. Voltage is
   judged as normal, and current and mAh are left out.
