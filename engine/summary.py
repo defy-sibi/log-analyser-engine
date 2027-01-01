@@ -25,7 +25,7 @@ def took_off(ctx: FlightContext) -> bool | None:
     if land is not None and "Landed" in land.columns:
         return bool(((land["Landed"] < 0.5) & W.mask(land["t"], ctx.armed)).any())
     ctun = ctx.table("CTUN")
-    if ctun is not None and "Alt" in ctun.columns:
+    if ctun is not None and "Alt" in ctun.columns and ctun["Alt"].notna().any():
         lim = ctx.cfg.value("context.flying_alt_m")
         return bool(((ctun["Alt"] > lim) & W.mask(ctun["t"], ctx.armed)).any())
     return None

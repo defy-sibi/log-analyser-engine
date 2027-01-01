@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 
 from engine import windows as W
-from engine.checks.base import Check, flag, fmt_t
+from engine.checks.base import Check, blank_share, blanks_note, flag, fmt_t, is_blank
 from engine.models import CheckResult, FlightContext
 
 
@@ -30,7 +30,7 @@ class MotorCheck(Check):
         cols = {}
         for ch in range(1, 9):
             c = channel_col(rc, ch)
-            if c is None or float(np.median(rc[c][fly])) < 1100:
+            if c is None or not float(np.nanmedian(rc[c][fly])) >= 1100:
                 break
             cols[ch] = c
         return cols if len(cols) >= 3 else {}
@@ -46,12 +46,18 @@ class MotorCheck(Check):
         if not cols:
             return self.not_logged("Motor outputs not identified (no SERVOn_FUNCTION set to a motor)")
         label = "Output" if assumed else "Motor"
+        fly = W.mask(rc["t"], ctx.flying)
+        shares = {f"{label.lower()} {m}": blank_share(rc[c], fly) for m, c in cols.items()}
+        blank = [f"{label.lower()} {m}" for m, c in cols.items() if is_blank(rc[c], fly)]
+        cols = {m: c for m, c in cols.items() if f"{label.lower()} {m}" not in blank}
+        if not cols:
+            return self.all_blank("motor output entries", "a gap in the log, or the log is damaged",
+                                  "Record another short flight to get this check.")
         lo = float(cfg.resolve("motors.pwm_min", ctx.log.params).value)
         hi = float(cfg.resolve("motors.pwm_max", ctx.log.params).value)
         if hi <= lo:
             lo, hi = 1000.0, 2000.0
         out = {m: np.clip((rc[c].to_numpy(dtype=float) - lo) / (hi - lo), 0, 1) for m, c in cols.items()}
-        fly = W.mask(rc["t"], ctx.flying)
         sat = cfg.value("motors.sat_level")
         flagged, metrics, notes = [], {}, []
 
@@ -75,8 +81,8 @@ class MotorCheck(Check):
         steady = W.mask(rc["t"], ctx.steady)
         imbalance_note = None
         if W.total(ctx.steady) >= cfg.value("motors.min_steady_s") and steady.any():
-            means = {m: float(o[steady].mean()) for m, o in out.items()}
-            avg = float(np.mean(list(means.values())))
+            means = {m: float(np.nanmean(o[steady])) for m, o in out.items() if np.isfinite(o[steady]).any()}
+            avg = float(np.mean(list(means.values()))) if means else 0.0
             for m, v in means.items():
                 metrics[f"m{m}_mean_output"] = (round(100 * v, 1), "%")
             if avg > 0:
@@ -100,9 +106,20 @@ class MotorCheck(Check):
         elif "max_deviation" in metrics:
             finding = f"Motors balanced: within {metrics['max_deviation'][0]:.0f}% of each other in steady flight"
         else:
-            finding = "No motor saturation; not enough steady flight to judge balance"
+            finding = f"No motor saturation; {self._no_balance(ctx)}"
         used = {"sat_level": cfg.get("motors.sat_level"), "imbalance": cfg.get("motors.imbalance")}
         if assumed:
             finding += f" (motors assumed on outputs 1-{len(cols)})"
+        finding += blanks_note(blank, shares)
         signals = [f"RCOU.{c}" for c in cols.values()]
         return self.result(finding, flagged, metrics=metrics, used=used, signals=signals)
+
+    @staticmethod
+    def _no_balance(ctx: FlightContext) -> str:
+        """Steady flight is found from the tilt the drone was aiming for, so without that there's another reason."""
+        att = ctx.table("ATT")
+        if ctx.flying and (att is None or not {"DesRoll", "DesPitch"} <= set(att.columns)
+                           or not (att["DesRoll"].notna() & att["DesPitch"].notna()).any()):
+            return ("balance not judged, because the log doesn't say what tilt the drone was aiming for, so steady flight "
+                    "can't be found")
+        return "not enough steady flight to judge balance"

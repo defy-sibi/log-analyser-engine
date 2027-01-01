@@ -1,4 +1,5 @@
 """Each check: pass, warn, fail and not_logged on small synthetic tables."""
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -180,6 +181,26 @@ def test_battery_pass_warn_fail():
 def test_battery_cell_estimate_without_param():
     r = BatteryCheck().run(make_ctx({"BAT": bat(step(16.6, 13.6, at=200))}))  # 4S: limit 14.0 V
     assert r.status == Status.WARN and r.metrics["cells_estimated"][0] == 4
+
+
+def test_battery_without_current_sensor_is_still_judged_on_voltage():
+    """ArduPilot leaves Curr and CurrTot blank when only voltage is measured."""
+    def volts_only(volt):
+        return bat(volt).assign(Curr=np.nan, CurrTot=np.nan)
+
+    p = {"BATT_LOW_VOLT": 14}
+    ok = BatteryCheck().run(make_ctx({"BAT": volts_only(const(16.0))}, params=p))
+    assert ok.status == Status.PASS
+    assert set(ok.metrics) == {"start_v", "min_v"}  # nothing measured, so no current or mAh
+    low = BatteryCheck().run(make_ctx({"BAT": volts_only(step(16, 13.5, at=200))}, params=p))
+    assert low.status == Status.WARN and "13.5 V" in low.finding
+
+
+def test_battery_skips_blank_current_samples():
+    b = bat()
+    b.loc[b.index[[0, -1]], ["Curr", "CurrTot"]] = np.nan
+    r = BatteryCheck().run(make_ctx({"BAT": b}, params={"BATT_LOW_VOLT": 14}))
+    assert r.metrics["max_current"][0] == 15 and r.metrics["used_mah"][0] == pytest.approx(1200, abs=2)
 
 
 def test_battery_not_logged_when_no_monitor():

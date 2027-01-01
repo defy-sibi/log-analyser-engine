@@ -15,7 +15,11 @@ class FailsafeCheck(Check):
     signals = []
 
     def run(self, ctx: FlightContext) -> CheckResult:
-        err = ctx.table("ERR")
+        err, lost = ctx.table("ERR"), ctx.log.unreadable_errors
+        if lost and err is None:
+            return self.not_logged(f"The drone reported {lost} error{'s' if lost > 1 else ''}, but the codes saying what went "
+                                   "wrong are blank, so this can't be called a pass. Likely cause: the log is damaged. Check "
+                                   "the messages in your ground station from this flight.")
         if err is None or not {"Subsys", "ECode"} <= set(err.columns):
             return self.result("No errors or failsafes logged")
         flagged, fails, warns = [], [], []
@@ -40,5 +44,7 @@ class FailsafeCheck(Check):
             finding = f"{text} at {fmt_t(t)}" + (f", plus {len(warns) - 1} more" if len(warns) > 1 else "")
         else:
             finding = "No failsafes; only cleared or informational errors logged"
+        if lost:
+            finding += f". {lost} more error{'s' if lost > 1 else ''} couldn't be identified (the codes are blank)"
         return self.result(finding, flagged, metrics={"failsafes": (len(fails), "count"),
                                                       "other_errors": (len(warns), "count")})

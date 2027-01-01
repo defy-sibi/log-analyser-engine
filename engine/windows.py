@@ -50,6 +50,17 @@ def intersect(a: list[Window], b: list[Window]) -> list[Window]:
     return out
 
 
+def union(ws: list[Window]) -> list[Window]:
+    """Overlapping windows as one, so the same seconds are never counted twice."""
+    out: list[Window] = []
+    for s, e in sorted(ws):
+        if out and s <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], e))
+        else:
+            out.append((s, e))
+    return out
+
+
 def shrink(ws: list[Window], by: float) -> list[Window]:
     return [(s + by, e - by) for s, e in ws if (e - by) - (s + by) > 0]
 

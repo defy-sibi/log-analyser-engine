@@ -47,6 +47,9 @@ class LogData:
     motor_map: dict[int, int] | None = None  # motor -> RCOU channel, when the format states it
     # check id -> why this kind of log can never support that check (DJI app logs)
     unavailable: dict[str, str] = field(default_factory=dict)
+    unreadable_errors: int = 0  # error entries with a blank code: something was reported, but not what
+    damaged: bool = False  # part of the file couldn't be read, so data may be missing
+    notes: list[str] = field(default_factory=list)  # about the file itself, shown at the top of the report
 
 
 @dataclass

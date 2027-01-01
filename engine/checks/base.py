@@ -1,6 +1,7 @@
 """Shared check interface and helpers. A check's status is always derived from its flagged windows."""
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 from engine import windows as W
@@ -42,9 +43,42 @@ class Check:
         return CheckResult(id=self.id, title=self.title, status=Status.NOT_LOGGED, finding=finding,
                            signals=[])
 
+    def all_blank(self, what: str, causes: str, todo: str) -> CheckResult:
+        """The log has the entries but nothing usable in them. Say what, why that happens and what to do about it."""
+        return self.not_logged(f"The log has {what}, but the readings are blank, so there was nothing to judge. "
+                               f"Likely causes: {causes}. {todo}")
+
     def unavailable(self, reason: str) -> CheckResult:
         """This kind of log never has the data, as opposed to this one log missing it."""
         return self.not_logged(reason).model_copy(update={"unavailable": True})
+
+
+MIN_USABLE = 0.1  # with fewer than 1 reading in 10, a column says too little about the flight to judge
+WORTH_SAYING = 0.1  # mention blanks left out once they are at least this share of the readings
+
+
+def blank_share(values, span) -> float:
+    """How much of a column is blank inside `span` (a mask); over the whole log if the span holds no rows."""
+    v = np.asarray(values, dtype=float)
+    v = v[np.asarray(span, bool)] if np.any(span) else v
+    return float(np.mean(~np.isfinite(v))) if v.size else 1.0
+
+
+def is_blank(values, span) -> bool:
+    return blank_share(values, span) > 1 - MIN_USABLE
+
+
+def join(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}" if names else ""
+
+
+def blanks_note(blank: list[str], shares: dict[str, float]) -> str:
+    """What a finding adds when it was reached without all the readings. Empty if nothing is missing."""
+    out = f". Not judged: {join(blank)} (readings are blank)" if blank else ""
+    partly = {k: v for k, v in shares.items() if k not in blank and v >= WORTH_SAYING}
+    if partly:
+        out += f". Blank readings left out: {join([f'{100 * v:.0f}% of {k}' for k, v in partly.items()])}"
+    return out
 
 
 def flag(ws: list[Window], severity: str, note: str | None = None) -> list[Flagged]:

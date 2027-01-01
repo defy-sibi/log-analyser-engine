@@ -22,6 +22,7 @@ def _scaled(cb: Callable[[int], None] | None, lo: int, hi: int):
 
 def analyse(path, on_progress: Callable[[int], None] | None = None, report_id: str | None = None,
             dji_api_key: str | None = None):
+    from engine.clean import clean_values
     from engine.context import build_context
     from engine.events import build_events
     from engine.models import Report, overall_status
@@ -39,6 +40,7 @@ def analyse(path, on_progress: Callable[[int], None] | None = None, report_id: s
     log.info("parsed", extra={"autopilot": m.autopilot, "vehicle": m.vehicle, "firmware": m.firmware,
                               "board": m.board, "duration_s": round(m.duration_s, 1),
                               "tables": ",".join(sorted(data.tables))})
+    data.unreadable_errors = clean_values(data.tables)
     ctx = build_context(data, cfg)
     log.info("flight context", extra={"armed_s": round(sum(e - s for s, e in ctx.armed), 1),
                                       "flying_s": round(sum(e - s for s, e in ctx.flying), 1)})
@@ -48,7 +50,7 @@ def analyse(path, on_progress: Callable[[int], None] | None = None, report_id: s
     if on_progress:
         on_progress(95)
     summary = flight_summary(ctx)
-    notes = list(ctx.notes)
+    notes = [*data.notes, *ctx.notes]
     if summary.took_off is False:
         s = round(summary.armed_s)
         notes.insert(0, f"Armed for {s // 60}:{s % 60:02d} but never took off: this looks like a ground test, "

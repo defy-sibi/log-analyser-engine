@@ -1,7 +1,17 @@
 from __future__ import annotations
 
 from engine import windows as W
-from engine.checks.base import Check, err_rows, event_windows, flag, fmt_t, primary
+from engine.checks.base import (
+    Check,
+    blank_share,
+    blanks_note,
+    err_rows,
+    event_windows,
+    flag,
+    fmt_t,
+    is_blank,
+    primary,
+)
 from engine.models import CheckResult, FlightContext
 
 
@@ -16,10 +26,12 @@ class BatteryCheck(Check):
     def run(self, ctx: FlightContext) -> CheckResult:
         cfg = ctx.cfg
         b = primary(ctx.table("BAT"), "Inst")
+        armed = W.mask(b["t"], ctx.armed)
+        if "Volt" in b.columns and is_blank(b["Volt"], armed):
+            return self._no_voltage(ctx)
         if "Volt" not in b.columns or float(b["Volt"].max()) <= 0:
             return self.not_logged("No battery voltage logged (battery monitor not set up)")
-        armed = W.mask(b["t"], ctx.armed)
-        volt = b["Volt"][armed] if armed.any() else b["Volt"]
+        volt = (b["Volt"][armed] if armed.any() else b["Volt"]).dropna()
         start_v = float(volt.iloc[0])
 
         used_low = cfg.resolve("battery.low_volt", ctx.log.params)
@@ -28,7 +40,7 @@ class BatteryCheck(Check):
             low = float(used_low.value)
         else:
             cells = max(1, round(start_v / cfg.value("battery.cell_full_v")))
-            logged = int(b["Cells"].max()) if "Cells" in b.columns and len(b) else 0  # PX4 states it
+            logged = int(b["Cells"].max()) if "Cells" in b.columns and b["Cells"].notna().any() else 0  # PX4 states it
             if logged > 0 and 3.0 <= start_v / logged <= 4.45:  # trust it only if it fits the voltage
                 cells = logged
             configured = next((int(v) for k in ("BAT1_N_CELLS", "BAT_N_CELLS")
@@ -61,10 +73,15 @@ class BatteryCheck(Check):
             notes.insert(0, f"Battery failsafe at {fmt_t(float(fs['t'].iloc[0]))}, minimum {min_v:.1f} V")
 
         metrics = {"start_v": (round(start_v, 2), "V"), "min_v": (round(min_v, 2), "V")}
+        # Without a current sensor ArduPilot leaves these blank: show them only when something was measured.
         if "Curr" in b.columns:
-            metrics["max_current"] = (round(float(b["Curr"][armed].max() if armed.any() else b["Curr"].max()), 1), "A")
-        if "CurrTot" in b.columns and len(b) >= 2:
-            metrics["used_mah"] = (round(float(b["CurrTot"].iloc[-1] - b["CurrTot"].iloc[0])), "mAh")
+            curr = (b["Curr"][armed] if armed.any() else b["Curr"]).dropna()
+            if len(curr):
+                metrics["max_current"] = (round(float(curr.max()), 1), "A")
+        if "CurrTot" in b.columns:
+            total = b["CurrTot"].dropna()
+            if len(total) >= 2 and total.abs().max() > 0:  # all zero: nothing was measured
+                metrics["used_mah"] = (round(float(total.iloc[-1] - total.iloc[0])), "mAh")
         if cells:
             metrics["cells_estimated"] = (cells, "count")
         for col, name, unit, fn in (("CellDev", "max_cell_difference", "V", "max"), ("Temp", "max_temperature", "degC", "max"),
@@ -75,8 +92,21 @@ class BatteryCheck(Check):
             metrics["packs"] = (int(b["Packs"].max()), "count")
         finding = "; ".join(notes[:2] if used_extra else notes[:1]) if notes else (
             f"Healthy: {start_v:.1f} V at arming, lowest {min_v:.1f} V (limit {low:.1f} V)")
+        finding += blanks_note([], {"battery voltage": blank_share(b["Volt"], armed)})
         used = {"low_volt": used_low} if cells is None else {"cell_low_v": cfg.get("battery.cell_low_v")}
         return self.result(finding, flagged, metrics=metrics, used={**used, **used_extra})
+
+    def _no_voltage(self, ctx: FlightContext) -> CheckResult:
+        fs = err_rows(ctx, 6, {1})
+        if not len(fs):
+            fs = err_rows(ctx, 110, {7, 28})
+        if len(fs):  # the drone itself reported a low battery, so that still counts
+            return self.result(f"Battery failsafe at {fmt_t(float(fs['t'].iloc[0]))}. How low it went isn't known: the "
+                               "voltage readings are blank", flag(event_windows(fs["t"]), "fail", "battery failsafe"))
+        return self.all_blank(
+            "battery entries", "the battery monitor isn't connected or set up, or the log is damaged",
+            "Check that your ground station shows the battery voltage before the next flight. Without it, the drone "
+            "can't warn you about a low battery either.")
 
     @staticmethod
     def _pack_health(ctx: FlightContext, b, armed, flagged: list, notes: list) -> dict:

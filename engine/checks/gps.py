@@ -3,7 +3,17 @@ from __future__ import annotations
 import numpy as np
 
 from engine import windows as W
-from engine.checks.base import Check, err_rows, event_windows, flag, fmt_t, primary
+from engine.checks.base import (
+    Check,
+    blank_share,
+    blanks_note,
+    err_rows,
+    event_windows,
+    flag,
+    fmt_t,
+    is_blank,
+    primary,
+)
 from engine.models import CheckResult, FlightContext
 
 
@@ -20,6 +30,11 @@ class GpsCheck(Check):
         armed = W.mask(g["t"], ctx.flying or ctx.armed)  # in the air if it flew, else while armed
         sats_used = cfg.resolve("gps.sats_warn", ctx.log.params)
         hdop_lim, sats_lim, min_s = cfg.value("gps.hdop_warn"), sats_used.value, cfg.value("gps.min_s")
+        named = {"NSats": "satellite count", "HDop": "HDop", "Level": "signal level"}
+        shares = {named[c]: blank_share(g[c], armed) for c in named if c in g.columns}
+        blank = [c for c in named if c in g.columns and is_blank(g[c], armed)]
+        nothing_left = bool(blank) and len(blank) == len(shares)
+        g = g.drop(columns=blank)
         if "Status" in g.columns and armed.any() and not (g["Status"][armed] >= 3).any():
             return self.not_logged("No GPS fix at any point in the flight (indoor, or GPS not used), so GPS "
                                    "quality wasn't judged")
@@ -54,12 +69,12 @@ class GpsCheck(Check):
         metrics = {}
         if armed.any():
             if "NSats" in g.columns:
-                metrics["min_sats"] = (int(g["NSats"][armed].min()), "count")
+                metrics["min_sats"] = (int(np.nanmin(g["NSats"][armed])), "count")
             if "HDop" in g.columns:
                 metrics["max_hdop"] = (round(float(g["HDop"][armed].max()), 2), "hdop")
-                metrics["median_hdop"] = (round(float(np.median(g["HDop"][armed])), 2), "hdop")
+                metrics["median_hdop"] = (round(float(np.nanmedian(g["HDop"][armed])), 2), "hdop")
             if "Level" in g.columns:
-                metrics["min_signal_level"] = (int(g["Level"][armed].min()), "of 5")
+                metrics["min_signal_level"] = (int(np.nanmin(g["Level"][armed])), "of 5")
         if notes:
             finding = notes[0][0].upper() + notes[0][1:]
             if len(notes) > 1:
@@ -74,8 +89,18 @@ class GpsCheck(Check):
                 level = metrics["min_signal_level"][0]
                 parts.append(f"signal level {'' if level == 5 else 'at least '}{level} of 5")
             finding = ("Healthy: " + " and ".join(parts)) if parts else "GPS healthy"
+        elif nothing_left:
+            return self.all_blank(
+                "GPS entries", "the GPS receiver wasn't sending data, or the log is damaged",
+                "Check the GPS cable and that the receiver gets a fix on the ground, then record another flight.")
+        elif not armed.any():
+            return self.not_logged("The GPS entries stop outside the flight: there are none from while the drone was armed, "
+                                   "so there was nothing to judge. Likely causes: the GPS lost power or its cable came loose, "
+                                   "or the log is damaged. Check the GPS connection, then record another flight.")
         else:
-            finding = "No GPS data while armed"
+            return self.not_logged("The GPS entries have no satellite count or accuracy, so GPS quality couldn't be judged. "
+                                   "This autopilot version may not log them.")
+        finding += blanks_note([named[c] for c in blank], shares)
         used = {"sats_warn": sats_used}
         if "Level" in g.columns:
             used["level_warn"] = cfg.get("gps.level_warn")

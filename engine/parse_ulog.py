@@ -18,6 +18,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from engine.clean import GAP_S, believable_times, damage_note
 from engine.models import LogData, LogMeta
 
 ULOG_MAGIC = b"ULog\x01\x12\x35"
@@ -58,11 +59,34 @@ class _Log:
     def __init__(self, ulog):
         self.u = ulog
         self.t0 = ulog.start_timestamp
+        self.end = ulog.last_timestamp
+        self.damaged = 0
+        self._drop_garbled(ulog.data_list)
         self.by_name: dict[str, list] = {}
         for d in ulog.data_list:
             self.by_name.setdefault(d.name, []).append(d)
         for v in self.by_name.values():
             v.sort(key=lambda d: d.multi_id)
+
+    def _drop_garbled(self, data_list) -> None:
+        """Leave out rows with an impossible time, then fix the log's start and end if they came from one."""
+        times = {i: d.data["timestamp"].astype(np.float64) / 1e6 for i, d in enumerate(data_list)
+                 if len(d.data.get("timestamp", ()))}
+        good = believable_times(times)
+        seen = [times[i][ok] for i, ok in good.items() if ok.any()]
+        if not seen:
+            return
+        first, last = min(float(t.min()) for t in seen) * 1e6, max(float(t.max()) for t in seen) * 1e6
+        if abs(first - self.t0) > GAP_S * 1e6:  # the start time in the header is garbled
+            self.t0 = first
+        for i, ok in good.items():
+            # A topic that rarely changes can open with its last value from long before logging started.
+            ok[0] |= 0 <= times[i][0] * 1e6 < self.t0
+            if not ok.all():
+                self.damaged += int((~ok).sum())
+                data_list[i].data = {k: v[ok] for k, v in data_list[i].data.items()}
+        if self.damaged:
+            self.end = last
 
     def ds(self, name: str, multi_id: int | None = 0):
         for d in self.by_name.get(name, []):
@@ -295,7 +319,7 @@ def _battery(L: _Log) -> pd.DataFrame | None:
                              ("Warn", "warning")):
             x = _f(d, theirs)
             if x is not None:
-                cols[ours] = x
+                cols[ours] = np.where(x == -1, np.nan, x) if ours in ("Curr", "CurrTot") else x  # -1: not measured
         df = pd.DataFrame(cols)
         if "connected" in d.data:
             df = df[d.data["connected"].astype(bool)]
@@ -407,7 +431,9 @@ def _texts(L: _Log) -> list[tuple[float, str]]:
         if level > 6:  # skip debug
             continue
         prefix = {0: "Emergency: ", 1: "Alert: ", 2: "Critical: ", 3: "Error: ", 4: "Warning: "}.get(level, "")
-        out.append(((m.timestamp - L.t0) / 1e6, prefix + m.message.strip()))
+        t = (m.timestamp - L.t0) / 1e6
+        if -GAP_S <= t <= (L.end - L.t0) / 1e6 + GAP_S:  # otherwise its time is garbled
+            out.append((t, prefix + m.message.strip()))
     return out
 
 
@@ -498,8 +524,9 @@ def parse_ulog(path: Path, on_progress: Callable[[int], None] | None = None) -> 
         board=info.get("ver_hw"),
         ekf_msg="XKF" if ekf is not None else None,
         start_utc=_start_utc(gps, info),
-        duration_s=(u.last_timestamp - u.start_timestamp) / 1e6,
+        duration_s=max(0.0, (L.end - L.t0) / 1e6),
         autopilot="PX4",
     )
     return LogData(meta=meta, tables=tables, params=params, texts=_texts(L), labels=labels,
-                   motor_map=motor_map)
+                   motor_map=motor_map, damaged=bool(u.file_corruption or L.damaged),
+                   notes=[damage_note(L.damaged)] if L.damaged else [])

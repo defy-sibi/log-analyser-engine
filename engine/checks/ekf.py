@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 
 from engine import windows as W
-from engine.checks.base import Check, err_rows, event_windows, flag, fmt_t
+from engine.checks.base import Check, blank_share, blanks_note, err_rows, event_windows, flag, fmt_t, join
 from engine.models import CheckResult, FlightContext
 
 VARIANCES = {"SV": "velocity", "SP": "position", "SM": "compass"}
@@ -53,7 +53,10 @@ class EkfCheck(Check):
                 if ws and not fail_w:
                     notes.append(f"{names[k]} {word} above {thr:g} for {W.total(ws):.1f} s")
             for k in over:
-                metrics[f"max_{k.lower()}"] = (round(float(k4[k][span].max()), 2), "ratio")
+                seen = k4[k][span]
+                seen = seen[np.isfinite(seen)]  # PX4 can log infinity for a moment: it counts above, but isn't a peak to quote
+                if len(seen):
+                    metrics[f"max_{k.lower()}"] = (round(float(seen.max()), 2), "ratio")
 
         for subsys, codes, sev, text in ((16, {2}, "fail", "EKF filter fault" if px4 else "EKF bad variance"),
                                          (17, {1}, "fail", "EKF failsafe"),
@@ -69,22 +72,40 @@ class EkfCheck(Check):
         k1 = core0(ctx.table(f"{pre}1"))
         signals = [f"{pre}4.{k}" for k in used_keys]
         if ahr is not None and k1 is not None and "Roll" in ahr.columns and "Roll" in k1.columns:
+            ahr, k1 = ahr.dropna(subset=["Roll"]), k1.dropna(subset=["Roll"])
+        if ahr is not None and k1 is not None and "Roll" in ahr.columns and "Roll" in k1.columns and len(ahr) and len(k1):
             ekf_roll = np.interp(ahr["t"], k1["t"], k1["Roll"])
             diff = np.abs((ahr["Roll"].to_numpy() - ekf_roll + 180) % 360 - 180)
-            span = W.mask(ahr["t"], ctx.flying or ctx.armed)
-            leans = W.where(ahr["t"], (diff > cfg.value("ekf.leans_deg")) & span,
+            air = W.mask(ahr["t"], ctx.flying or ctx.armed)
+            leans = W.where(ahr["t"], (diff > cfg.value("ekf.leans_deg")) & air,
                             min_duration=cfg.value("ekf.leans_min_s"))
             flagged += flag(leans, "warn", "attitude estimates disagree")
             if leans:
-                notes.append(f"AHRS and EKF roll differ by up to {diff[span].max():.0f}°")
-            if span.any():
-                metrics["max_roll_disagreement"] = (round(float(diff[span].max()), 1), "deg")
+                notes.append(f"AHRS and EKF roll differ by up to {diff[air].max():.0f}°")
+            if air.any():
+                metrics["max_roll_disagreement"] = (round(float(diff[air].max()), 1), "deg")
 
         if notes:
             finding = notes[0][0].upper() + notes[0][1:]
+        elif not used_keys:
+            return self._nothing_to_judge(px4, bool(unused), word)
         else:
             peak = max((v[0] for v in metrics.values() if v[1] == "ratio"), default=0)
             finding = f"Healthy: {word}s peaked at {peak:.2f}, threshold {thr:g}"
-        if unused:
+        if unused and px4:
             finding += f"; {' and '.join(names[k] for k in unused)} not fused (no GPS or other aiding)"
+        elif not px4:
+            shares = {f"{names[k]} {word}": blank_share(k4[k], span) for k in used_keys}
+            finding += blanks_note([f"{join([names[k] for k in unused])} {word}"] if unused else [], shares)
         return self.result(finding, flagged, metrics=metrics, used={word.replace(" ", "_"): thr_used}, signals=signals)
+
+    def _nothing_to_judge(self, px4: bool, blank: bool, word: str) -> CheckResult:
+        if not blank:
+            return self.not_logged(f"The estimator entries have no {word}s, so there was nothing to judge. This autopilot "
+                                   "version may not log them.")
+        if px4:
+            return self.not_logged("The estimator had no GPS, compass or height readings to compare itself with, so there was "
+                                   "nothing to judge. This is normal indoors with those sensors turned off. If they should have "
+                                   "been on, check their connections and settings before the next flight.")
+        return self.all_blank("estimator entries", "the estimator never started, or the log is damaged",
+                              "Check for EKF warnings in your ground station before the next flight, then record another log.")

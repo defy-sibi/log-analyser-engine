@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 from pymavlink import DFReader
 
+from engine.clean import believable_times, damage_note
 from engine.models import LogData, LogMeta
 
 NEEDED_TYPES = [
@@ -218,6 +219,22 @@ def parse_log(path: Path, on_progress: Callable[[int], None] | None = None,
     if not tables:
         raise ParseError("PARSE_FAILED", "no readable messages")
 
+    # Rows with a garbled time go first: one would stretch the log by years.
+    damaged = 0
+    times = {n: df["TimeUS"].to_numpy() / 1e6 if "TimeUS" in df.columns else df["TimeMS"].to_numpy() / 1e3
+             for n, df in tables.items() if "TimeUS" in df.columns or "TimeMS" in df.columns}
+    for name, ok in believable_times(times).items():
+        if ok.all():
+            continue
+        damaged += int((~ok).sum())
+        if name in ("PARM", "MSG") and ok.any():  # the setting or text still counts, only its time is wrong
+            col = "TimeUS" if "TimeUS" in tables[name].columns else "TimeMS"
+            tables[name].loc[~ok, col] = tables[name].loc[ok, col].min()
+        elif ok.any():
+            tables[name] = tables[name][ok].reset_index(drop=True)
+        elif name not in ("PARM", "MSG"):
+            del tables[name]
+
     # Time base: seconds from the first timestamped message.
     t0 = None
     for df in tables.values():
@@ -249,4 +266,5 @@ def parse_log(path: Path, on_progress: Callable[[int], None] | None = None,
         texts = [(float(t), str(m)) for t, m in zip(tables["MSG"]["t"], tables["MSG"]["Message"])]
 
     meta = _detect_meta(texts, tables, duration)
-    return LogData(meta=meta, tables=tables, params=params, texts=texts)
+    return LogData(meta=meta, tables=tables, params=params, texts=texts, damaged=damaged > 0,
+                   notes=[damage_note(damaged)] if damaged else [])

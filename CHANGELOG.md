@@ -2,6 +2,18 @@
 
 Newest first. Each version is a git tag, and the date is the day it was tagged.
 
+## Unreleased
+
+- **Fixed:** the battery check no longer crashes on ArduPilot logs that record voltage but not current. Voltage is
+  judged as normal, and current and mAh are left out.
+- **Fixed:** blank readings no longer count as healthy. A check with nothing usable says "Not checked" with what was
+  blank, the likely cause and what to do. If only part is blank, the check runs on the rest and says what it left out.
+- **Fixed:** time above the vibration limit was added up across the three axes, so it could exceed the flight's length.
+- **Fixed:** garbled timestamps in damaged logs no longer stretch the flight or cause false warnings. The report notes
+  that the log is damaged.
+- **Fixed:** infinite readings, and events or modes with a blank code, no longer crash a check or lose the report.
+- **Changed:** PX4's "-1" for an unmeasured current is left out instead of shown as -1 A and 0 mAh.
+
 ## v0.6.0 (2026-12-31)
 
 - **Added:** DJI flight records (`.txt`). GPS, battery, and events and failsafes are checked. The other five

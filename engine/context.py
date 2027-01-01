@@ -70,7 +70,7 @@ def flying_windows(log: LogData, armed: list[Window], cfg: Thresholds) -> list[W
             up[-1] = (up[-1][0], log.meta.duration_s)
         return W.shrink(W.intersect(up, armed), cfg.value("context.trim_s"))
     ctun = log.tables.get("CTUN")
-    if ctun is None or "Alt" not in ctun.columns:
+    if ctun is None or "Alt" not in ctun.columns or ctun["Alt"].isna().all():
         return W.shrink(armed, cfg.value("context.trim_s"))
     above = W.where(ctun["t"], ctun["Alt"] > cfg.value("context.flying_alt_m"),
                     min_duration=cfg.value("context.flying_min_s"))
