@@ -203,3 +203,25 @@ def test_current_below_zero_is_reported_as_a_sensor_fault(monkeypatch, parsed):
 
 def test_times_before_the_log_starts_have_one_minus_sign():
     assert [fmt_t(s) for s in (-54, -0.4, -114.2, 59.6, 7322)] == ["-0:54", "0:00", "-1:54", "1:00", "122:02"]
+
+
+@pytest.mark.parametrize("old,new", [(b"TimeUS,I,Status", b"TimeUSxI,Status"), (b"TimeUS,I,Status", b"TimeXS,I,Status")])
+def test_a_section_that_cannot_be_read_is_not_called_missing(tmp_path, old, new):
+    make_flight(tmp_path / "a.bin", duration=90, rate=4)
+    raw = (tmp_path / "a.bin").read_bytes()
+    assert raw.count(old) == 1
+    (tmp_path / "a.bin").write_bytes(raw.replace(old, new))
+    r = analyse(tmp_path / "a.bin")
+    gps = next(c for c in r.checks if c.id == "gps")
+    assert gps.status.value == "not_logged" and gps.finding.startswith("The log has GPS entries, but that section is damaged")
+    assert any("the GPS section couldn't be read" in n for n in r.notes)
+    assert r.summary.duration_s == pytest.approx(90, abs=2)
+
+
+def test_unreadable_errors_section_is_not_a_pass(monkeypatch, parsed):
+    data = copy.copy(parsed["ardupilot"])
+    data.tables = {k: v for k, v in data.tables.items() if k != "ERR"}
+    data.unreadable_tables = ["ERR"]
+    monkeypatch.setattr(engine.parse, "parse_log", lambda *a, **k: data)
+    c = next(c for c in analyse("x").checks if c.id == "failsafes")
+    assert c.status.value == "not_logged" and "can't be called a pass" in c.finding

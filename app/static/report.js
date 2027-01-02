@@ -59,12 +59,17 @@
     document.title = `${r.file_name} · Defy flight report`;
     $("locked").hidden = false;
     $("l-overall").classList.add(r.overall); $("l-overall").textContent = `Overall: ${LABEL[r.overall]}`;
-    const can = r.checks_available;
-    if (can.length < r.checks_total) {
-      $("l-overall").textContent += ` (${can.length} of ${r.checks_total} checks)`;
-      $("l-covers").textContent = `This kind of log supports ${can.length} of our ${r.checks_total} checks: ${can.join(", ")}. The others need ` +
-        "data that isn't in it. Unlock the report to see what those checks found, their charts, the event timeline, the PDF and, " +
-        "if the log has GPS, the flight map.";
+    const ran = r.checks_ran;
+    if (ran.length < r.checks_total) {
+      $("l-overall").textContent += ` (${ran.length} of ${r.checks_total} checks)`;
+      $("l-covers").textContent = ran.length
+        ? `${ran.length} of ${r.checks_total} checks ran on this log: ${ran.join(", ")}. Unlock the report to see what ` +
+          `${ran.length > 1 ? "they" : "it"} found, the charts, the event timeline, the PDF and, if the log has GPS, the flight map.`
+        : `None of the ${r.checks_total} checks could run on this log. The report only has the flight summary and the event timeline.`;
+      const item = (title, text) => $("l-missing").append(el("li", {}, el("b", { text: title }), ` ${text}`));
+      r.checks_not_run.forEach((c) => item(`${c.title} not checked:`, `${c.reason}.`));
+      if (r.checks_unavailable.length) item(`Not available for ${r.autopilot} logs:`, `${r.checks_unavailable.join(", ")}.`);
+      $("l-missing").hidden = false;
     }
     $("l-file").textContent = r.file_name;
     const label = `Unlock full report · ${r.total}`;

@@ -147,16 +147,32 @@ class JobRunner:
             except Exception:  # noqa: BLE001
                 with observe.context(report=spec.report_id):
                     log.exception("job runner error")
+                    try:
+                        self._give_up(spec, "INTERNAL")
+                    except Exception:  # noqa: BLE001 - the queue must keep going; a restart marks the report failed
+                        log.exception("couldn't record a failed job")
             finally:
                 self.running -= 1
                 self.queue.task_done()
+
+    def _give_up(self, spec: JobSpec, code: str) -> None:
+        """Tell the pilot, and never keep their raw log."""
+        Path(spec.path).unlink(missing_ok=True)
+        with get_engine(self.s.database_url).begin() as c:
+            repo.fail_if_running(c, spec.report_id, code, message(code), repo.now(), self.s.result_ttl_days)
 
     async def _run(self, spec: JobSpec) -> None:
         if self.s.job_inline:
             await asyncio.to_thread(run_job, spec)
             return
-        p = self._ctx.Process(target=run_job, args=(spec,), name=f"job-{spec.report_id[:8]}", daemon=True)
-        p.start()
+        try:
+            p = self._ctx.Process(target=run_job, args=(spec,), name=f"job-{spec.report_id[:8]}", daemon=True)
+            p.start()
+        except Exception:  # noqa: BLE001 - usually the server is out of memory or processes
+            with observe.context(report=spec.report_id):
+                log.exception("job couldn't start", extra={"file": spec.file_name})
+            self._give_up(spec, "NOT_STARTED")
+            return
         await asyncio.to_thread(p.join, self.s.job_timeout_s)
         engine = get_engine(self.s.database_url)
         if p.is_alive():

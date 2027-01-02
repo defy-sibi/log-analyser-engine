@@ -81,6 +81,12 @@ def settings_note(names: list[str]) -> str:
             "The log is probably damaged.")
 
 
+def sections_note(names: list[str]) -> str:
+    many = len(names) > 1
+    return (f"Part of this log is damaged: the {', '.join(names)} section{'s' if many else ''} couldn't be read, so anything that "
+            f"needs {'them' if many else 'it'} is missing from this report. If you still have the original, copy it from the drone again.")
+
+
 def believable_start(rows: Iterable, work_out: Callable[[object], datetime]) -> datetime | None:
     """When the flight started, from the first few GPS rows that give a possible date. None if they don't."""
     for row in islice(rows, 5):

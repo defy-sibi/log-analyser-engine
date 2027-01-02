@@ -73,6 +73,15 @@ def status(request: Request, report_id: str):
     return JSONResponse({"status": row.status, "progress": row.progress, "error": err}, headers=REPORT_HEADERS)
 
 
+def coverage(checks: list[dict]) -> dict:
+    """Which checks gave a result, and why the others didn't: said before anyone pays. Never what a check found."""
+    missing = [x for x in checks if x["status"] in ("not_logged", "error")]
+    return {"checks_total": len(checks), "checks_ran": [x["title"] for x in checks if x not in missing],
+            "checks_not_run": [{"title": x["title"], "reason": x["finding"].split(". ")[0].rstrip(".")}
+                               for x in missing if not x.get("unavailable")],
+            "checks_unavailable": [x["title"] for x in missing if x.get("unavailable")]}
+
+
 @router.get("/reports/{report_id}")
 def report(request: Request, report_id: str):
     with _engine(request).begin() as c:
@@ -94,12 +103,11 @@ def report(request: Request, report_id: str):
             return error("NOT_FOUND", 404)
         if is_locked(request, row):
             pay = repo.latest_payment(c, report_id)
-            checks = repo.get_body(c, report_id)["checks"]
+            body = repo.get_body(c, report_id)
+            checks = body["checks"]
             return JSONResponse(
                 {"locked": True, "report_id": report_id, "file_name": row.file_name, "overall": row.overall,
-                 # Said before they pay: DJI logs support only some of the checks.
-                 "checks_total": len(checks),
-                 "checks_available": [x["title"] for x in checks if not x.get("unavailable")],
+                 **coverage(checks), "autopilot": body["summary"].get("autopilot", "ArduPilot"),
                  "expires_at": row.expires_at, "price": s.price_label,
                  "total": s.money(s.report_total), "states": gst.STATES if s.charges_gst else None,
                  "policies": bool(s.seller_name),

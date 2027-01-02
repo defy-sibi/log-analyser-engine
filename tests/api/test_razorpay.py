@@ -190,5 +190,28 @@ def test_locked_dji_report_says_which_checks_it_covers(tmp_path, rz):
         wait_done(c, rid)
         d = c.get(f"/api/reports/{rid}").json()
         assert d["locked"] and d["checks_total"] == 8
-        assert sorted(d["checks_available"]) == ["Battery", "Events and failsafes", "GPS"]
+        assert sorted(d["checks_ran"]) == ["Battery", "Events and failsafes", "GPS"]
+        assert d["autopilot"] == "DJI" and d["checks_not_run"] == []
+        assert sorted(d["checks_unavailable"]) == ["Attitude tracking", "Estimator (EKF)", "Motor output", "Power", "Vibration"]
         assert "We send it the locked keys" in c.get("/privacy").text and "DJI drone" in c.get("/terms").text
+
+
+def test_locked_report_counts_only_the_checks_that_gave_a_result(tmp_path, rz, monkeypatch):
+    from engine.checks.gps import GpsCheck
+    from tests.synth import make_flight
+
+    def crash(self, ctx):
+        raise RuntimeError("a bug")
+
+    monkeypatch.setattr(GpsCheck, "run", crash)
+    make_flight(tmp_path / "f.bin", duration=60, rate=4)
+    raw = (tmp_path / "f.bin").read_bytes()
+    (tmp_path / "f.bin").write_bytes(raw.replace(b"TimeUS,IMU,VibeX", b"TimeUS,IMUxVibeX", 1))
+    with TestClient(create_app(settings(tmp_path))) as c:
+        rid = upload(c, tmp_path / "f.bin").json()["report_id"]
+        wait_done(c, rid)
+        d = c.get(f"/api/reports/{rid}").json()
+    assert d["locked"] and d["checks_total"] == 8 and len(d["checks_ran"]) == 6
+    why = {x["title"]: x["reason"] for x in d["checks_not_run"]}
+    assert why == {"GPS": "This check could not run on this log",
+                   "Vibration": "The log has VIBE entries, but that section is damaged and couldn't be read"}

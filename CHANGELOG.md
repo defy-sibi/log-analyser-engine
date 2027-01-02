@@ -2,6 +2,14 @@
 
 Newest first. Each version is a git tag, and the date is the day it was tagged.
 
+## v0.6.3 (2027-01-02)
+
+- **Changed:** before payment, the page counts only the checks that gave a result, and names the others with the reason.
+  For DJI logs it also names the checks DJI's log can't support.
+- **Fixed:** a damaged section no longer reads as "Not in this log". The report says it's there but couldn't be read, and
+  a damaged error section is never called a pass.
+- **Fixed:** an analysis the server can't start says so and deletes the uploaded log, instead of waiting forever.
+
 ## v0.6.2 (2027-01-02)
 
 - **Fixed:** a damaged setting no longer loses the whole report. It is ignored, and the report names it and says the log

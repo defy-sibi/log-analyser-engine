@@ -20,7 +20,11 @@ class FailsafeCheck(Check):
             return self.not_logged(f"The drone reported {lost} error{'s' if lost > 1 else ''}, but the codes saying what went "
                                    "wrong are blank, so this can't be called a pass. Likely cause: the log is damaged. Check "
                                    "the messages in your ground station from this flight.")
-        if err is None or not {"Subsys", "ECode"} <= set(err.columns):
+        if "ERR" in ctx.log.unreadable_tables or (err is not None and not {"Subsys", "ECode"} <= set(err.columns)):
+            return self.not_logged("The drone reported at least one error, but that section of the log is damaged and couldn't "
+                                   "be read, so this can't be called a pass. Check the messages in your ground station from "
+                                   "this flight.")
+        if err is None:
             return self.result("No errors or failsafes logged")
         flagged, fails, warns = [], [], []
         for t, s, c in zip(err["t"], err["Subsys"], err["ECode"]):

@@ -48,6 +48,7 @@ class LogData:
     # check id -> why this kind of log can never support that check (DJI app logs)
     unavailable: dict[str, str] = field(default_factory=dict)
     unreadable_errors: int = 0  # error entries with a blank code: something was reported, but not what
+    unreadable_tables: list[str] = field(default_factory=list)  # in the log, but too damaged to read
     unreadable_settings: list[str] = field(default_factory=list)  # left out of `params`
     damaged: bool = False  # part of the file couldn't be read, so data may be missing
     notes: list[str] = field(default_factory=list)  # about the file itself, shown at the top of the report

@@ -19,7 +19,14 @@ import numpy as np
 import pandas as pd
 from pymavlink import DFReader
 
-from engine.clean import believable_start, believable_times, damage_note, readable_settings, settings_note
+from engine.clean import (
+    believable_start,
+    believable_times,
+    damage_note,
+    readable_settings,
+    sections_note,
+    settings_note,
+)
 from engine.models import LogData, LogMeta
 
 NEEDED_TYPES = [
@@ -103,7 +110,7 @@ def _table(reader, data: np.ndarray, type_id: int) -> pd.DataFrame | None:
     offs = np.asarray(offsets, dtype=np.int64)
     offs = offs[offs + fmt.len <= data.size]  # a log cut by power loss can end mid-message
     if offs.size == 0:
-        return None
+        return pd.DataFrame()  # only one entry, and the log ends inside it: nothing is unreadable
     raw = data[(offs + 3)[:, None] + np.arange(body)]
     rec = np.ascontiguousarray(raw).view(dtype).reshape(-1)
     cols: dict[str, np.ndarray] = {}
@@ -201,12 +208,15 @@ def parse_log(path: Path, on_progress: Callable[[int], None] | None = None,
 
     data = np.frombuffer(reader.data_map, dtype=np.uint8)
     tables: dict[str, pd.DataFrame] = {}
-    wanted = [t for t in NEEDED_TYPES if t in reader.name_to_id]
+    wanted, unreadable = [t for t in NEEDED_TYPES if t in reader.name_to_id], []
     for n, name in enumerate(wanted):
         try:
             df = _table(reader, data, reader.name_to_id[name])
+            if df is None and reader.offsets[reader.name_to_id[name]]:
+                unreadable.append(name)
         except Exception:  # noqa: BLE001 - one bad type must not sink the whole log
             df = None
+            unreadable.append(name)
         if df is not None and not df.empty:
             tables[name] = df
         if on_progress:
@@ -217,6 +227,12 @@ def parse_log(path: Path, on_progress: Callable[[int], None] | None = None,
 
     if not tables:
         raise ParseError("PARSE_FAILED", "no readable messages")
+
+    # A log that times its entries times all of them, so one without is a damaged description, not an old format.
+    if any("TimeUS" in df.columns for df in tables.values()):
+        for name in [n for n, df in tables.items() if not {"TimeUS", "TimeMS"} & set(df.columns)]:
+            unreadable.append(name)
+            del tables[name]
 
     # Rows with a garbled time go first: one would stretch the log by years.
     damaged = 0
@@ -264,5 +280,5 @@ def parse_log(path: Path, on_progress: Callable[[int], None] | None = None,
 
     meta = _detect_meta(texts, tables, duration)
     return LogData(meta=meta, tables=tables, params=params, texts=texts, unreadable_settings=lost,
-                   damaged=damaged > 0 or bool(lost),
-                   notes=([damage_note(damaged)] if damaged else []) + ([settings_note(lost)] if lost else []))
+                   unreadable_tables=unreadable, damaged=damaged > 0 or bool(lost or unreadable),
+                   notes=([sections_note(unreadable)] if unreadable else []) + ([damage_note(damaged)] if damaged else []) + ([settings_note(lost)] if lost else []))

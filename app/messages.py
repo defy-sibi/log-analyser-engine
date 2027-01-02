@@ -35,6 +35,7 @@ MESSAGES: dict[str, str] = {
     "NO_FLIGHT": "The drone was never armed in this log.",
     "TIMEOUT": "Analysis took too long. Try a shorter log.",
     "OUT_OF_MEMORY": "This log is too large to analyse right now.",
+    "NOT_STARTED": "We couldn't start the analysis. Please upload the log again in a few minutes.",
     "INTERRUPTED": "The server restarted during analysis. Please upload again.",
     "INTERNAL": "Something went wrong on our side. Please try again.",
 }

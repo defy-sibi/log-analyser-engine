@@ -30,6 +30,15 @@ def validate(cfg: Thresholds, checks: list[Check] = CHECKS) -> None:
         raise ThresholdError(f"thresholds.yaml is missing: {', '.join(sorted(missing))}")
 
 
+def why_missing(check: Check, missing: list[str], ctx: FlightContext) -> str:
+    broken = [t for group in check.required for t in group if t in ctx.log.unreadable_tables and ctx.table(t) is None]
+    if broken:
+        return (f"The log has {' and '.join(broken)} entries, but that section is damaged and couldn't be read. This doesn't mean "
+                "anything is wrong with the drone. If you still have the original log, copy it from the drone again.")
+    return f"Not in this log: {', '.join(missing)}" + (
+        ". Part of the log is damaged, so it may have been lost" if ctx.log.damaged else "")
+
+
 def run_all(ctx: FlightContext, checks: list[Check] = CHECKS, report_id: str | None = None) -> list[CheckResult]:
     results: list[CheckResult] = []
     for check in checks:
@@ -38,7 +47,7 @@ def run_all(ctx: FlightContext, checks: list[Check] = CHECKS, report_id: str | N
             continue
         missing = check.missing(ctx)
         if missing:
-            results.append(check.not_logged(f"Not in this log: {', '.join(missing)}"))
+            results.append(check.not_logged(why_missing(check, missing, ctx)))
             continue
         try:
             results.append(check.run(ctx))

@@ -213,6 +213,20 @@ def test_runner_marks_stuck_or_crashed_jobs(tmp_path, monkeypatch, target, code)
         assert "defy.jobs job started report=" in incident
 
 
+def test_a_job_that_cannot_start_fails_and_deletes_the_log(tmp_path, synth_dir):
+    class NoMemory:
+        def Process(self, *a, **k):
+            raise OSError("Cannot allocate memory")
+
+    s = Settings(database_url=f"sqlite:///{tmp_path}/t.db", upload_dir=tmp_path / "up", ip_hash_salt="x" * 20)
+    with TestClient(create_app(s)) as c:
+        c.app.state.runner._ctx = NoMemory()
+        rid = upload(c, synth_dir / "healthy.bin").json()["report_id"]
+        st = wait_done(c, rid)
+        assert st["status"] == "failed" and st["error"]["code"] == "NOT_STARTED"
+        assert not list((tmp_path / "up").glob("*.bin"))
+
+
 def test_request_error_is_500_json_and_an_incident(client, monkeypatch, synth_dir):
     rid = upload(client, synth_dir / "healthy.bin").json()["report_id"]
     wait_done(client, rid)
