@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 from pymavlink import DFReader
 
-from engine.clean import believable_times, damage_note
+from engine.clean import believable_start, believable_times, damage_note, readable_settings, settings_note
 from engine.models import LogData, LogMeta
 
 NEEDED_TYPES = [
@@ -125,9 +125,8 @@ def _start_utc(gps: pd.DataFrame | None) -> datetime | None:
     fix = gps[(gps["Status"] >= 3) & (gps["GWk"] > 0)]
     if fix.empty:
         return None
-    row = fix.iloc[0]
-    when = _GPS_EPOCH + timedelta(weeks=float(row["GWk"]), milliseconds=float(row["GMS"]))
-    return (when - timedelta(seconds=_LEAP_SECONDS) - timedelta(seconds=float(row["t"]))).replace(microsecond=0)
+    return believable_start((r for _, r in fix.iterrows()), lambda r: _GPS_EPOCH + timedelta(
+        weeks=float(r["GWk"]), milliseconds=float(r["GMS"]), seconds=-_LEAP_SECONDS - float(r["t"])))
 
 
 def _detect_meta(texts: list[tuple[float, str]], tables: dict[str, pd.DataFrame], duration: float) -> LogMeta:
@@ -257,14 +256,13 @@ def parse_log(path: Path, on_progress: Callable[[int], None] | None = None,
 
     _legacy_battery(tables)
 
-    params: dict[str, float] = {}
-    if "PARM" in tables:
-        for name, value in zip(tables["PARM"]["Name"], tables["PARM"]["Value"]):
-            params[str(name)] = float(value)
+    parm = tables.get("PARM")
+    params, lost = readable_settings(zip(parm["Name"], parm["Value"]) if parm is not None else ())
     texts: list[tuple[float, str]] = []
     if "MSG" in tables:
         texts = [(float(t), str(m)) for t, m in zip(tables["MSG"]["t"], tables["MSG"]["Message"])]
 
     meta = _detect_meta(texts, tables, duration)
-    return LogData(meta=meta, tables=tables, params=params, texts=texts, damaged=damaged > 0,
-                   notes=[damage_note(damaged)] if damaged else [])
+    return LogData(meta=meta, tables=tables, params=params, texts=texts, unreadable_settings=lost,
+                   damaged=damaged > 0 or bool(lost),
+                   notes=([damage_note(damaged)] if damaged else []) + ([settings_note(lost)] if lost else []))

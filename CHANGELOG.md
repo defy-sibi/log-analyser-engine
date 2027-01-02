@@ -2,6 +2,16 @@
 
 Newest first. Each version is a git tag, and the date is the day it was tagged.
 
+## v0.6.2 (2027-01-02)
+
+- **Fixed:** a damaged setting no longer loses the whole report. It is ignored, and the report names it and says the log
+  is probably damaged. If it's a motor's setting, the motor check says which output it couldn't judge.
+- **Fixed:** an impossible GPS date no longer loses the report or shows a date in the future. It says "date not logged".
+- **Fixed:** battery used is shown when the first or last reading is blank, and is always the same in the header and the
+  battery check.
+- **Fixed:** a current sensor that reads below zero is reported as wrong, instead of showing "-0.9 A" and "0 mAh".
+- **Fixed:** times from before the log starts read as "-0:54" instead of "-1:-54".
+
 ## v0.6.1 (2027-01-01)
 
 - **Fixed:** the battery check no longer crashes on ArduPilot logs that record voltage but not current. Voltage is

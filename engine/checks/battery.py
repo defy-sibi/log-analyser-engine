@@ -14,6 +14,7 @@ from engine.checks.base import (
     shown,
 )
 from engine.models import CheckResult, FlightContext
+from engine.summary import armed_current, used_mah
 
 
 class BatteryCheck(Check):
@@ -77,14 +78,12 @@ class BatteryCheck(Check):
 
         metrics = {"start_v": (round(start_v, 2), "V"), "min_v": (round(min_v, 2), "V")}
         # Without a current sensor ArduPilot leaves these blank: show them only when something was measured.
-        if "Curr" in b.columns:
-            curr = (b["Curr"][armed] if armed.any() else b["Curr"]).dropna()
-            if len(curr):
-                metrics["max_current"] = (round(float(curr.max()), 1), "A")
-        if "CurrTot" in b.columns:
-            total = b["CurrTot"].dropna()
-            if len(total) >= 2 and total.abs().max() > 0:  # all zero: nothing was measured
-                metrics["used_mah"] = (round(float(total.iloc[-1] - total.iloc[0])), "mAh")
+        curr, used_total = armed_current(b, armed), used_mah(b, armed)
+        backwards = curr is not None and curr.max() <= 0 and curr.min() < 0  # a flying drone always draws current
+        if curr is not None and not backwards:
+            metrics["max_current"] = (round(float(curr.max()), 1), "A")
+        if used_total is not None:
+            metrics["used_mah"] = (used_total, "mAh")
         if cells:
             metrics["cells_estimated"] = (cells, "count")
         for col, name, unit, fn in (("CellDev", "max_cell_difference", "V", "max"), ("Temp", "max_temperature", "degC", "max"),
@@ -101,6 +100,9 @@ class BatteryCheck(Check):
         else:
             finding = f"Healthy: {start_v:.1f} V at arming, lowest {lowest} (limit {limit})"
         finding += blanks_note([], {"battery voltage": blank_share(b["Volt"], armed)})
+        if backwards:
+            finding += (f". Current not judged: the sensor {'reads below' if curr.max() < 0 else 'never reads above'} zero the "
+                        "whole flight. Check its wiring and calibration")
         used = {"low_volt": used_low} if cells is None else {"cell_low_v": cfg.get("battery.cell_low_v")}
         return self.result(finding, flagged, metrics=metrics, used={**used, **used_extra})
 

@@ -38,6 +38,24 @@ def primary(df, col: str):
     return df
 
 
+def armed_current(bat, armed):
+    """The current readings while armed, without blanks; over the whole log if none were taken while armed."""
+    if "Curr" not in bat.columns:
+        return None
+    cur = (bat["Curr"][armed] if armed.any() else bat["Curr"]).dropna()
+    return cur if len(cur) else None
+
+
+def used_mah(bat, armed) -> float | None:
+    """Battery used, for both the header and the battery check. None if it wasn't really measured."""
+    total = bat["CurrTot"].dropna() if "CurrTot" in bat.columns else []
+    cur = armed_current(bat, armed)
+    # No current sensor, one that reads backwards, or nothing drew current: the total isn't a measurement.
+    if len(total) < 2 or not total.abs().max() > 0 or (cur is not None and cur.max() < MIN_CURRENT_A):
+        return None
+    return float(round(total.iloc[-1] - total.iloc[0]))
+
+
 def flight_summary(ctx: FlightContext) -> FlightSummary:
     log = ctx.log
     max_alt = distance = max_speed = used = None
@@ -58,12 +76,7 @@ def flight_summary(ctx: FlightContext) -> FlightSummary:
 
     bat = primary(ctx.table("BAT"), "Inst")
     if bat is not None and "CurrTot" in bat.columns and len(bat) >= 2:
-        armed = W.mask(bat["t"], ctx.armed)
-        cur = bat["Curr"][armed] if "Curr" in bat.columns and armed.any() else None
-        # No current sensor (or nothing drew current): the total is not a measurement, so leave it blank.
-        measured = (cur is None or float(cur.abs().max()) >= MIN_CURRENT_A) and float(bat["CurrTot"].abs().max()) > 0
-        if measured:
-            used = round(float(bat["CurrTot"].iloc[-1] - bat["CurrTot"].iloc[0]), 0)
+        used = used_mah(bat, W.mask(bat["t"], ctx.armed))
 
     return FlightSummary(
         vehicle=log.meta.vehicle,

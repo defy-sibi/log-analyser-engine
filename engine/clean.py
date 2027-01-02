@@ -5,6 +5,10 @@ look years long, so each parser drops those rows before it works out the log's l
 """
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
+from datetime import UTC, datetime, timedelta
+from itertools import islice
+
 import numpy as np
 import pandas as pd
 
@@ -54,6 +58,43 @@ def damage_note(rows: int) -> str:
     return (f"Part of this log is damaged: {rows:,} {'entry' if rows == 1 else 'entries'} had an impossible time and "
             f"{'was' if rows == 1 else 'were'} left out. A crash or power cut while the log was being written can cause "
             "this. Other readings may be wrong too, so confirm anything surprising against another log.")
+
+
+def readable_settings(pairs: Iterable[tuple[str, object]]) -> tuple[dict[str, float], list[str]]:
+    """(settings, names of the ones whose value can't be read). A setting logged twice keeps its last readable value."""
+    good, bad = {}, {}
+    for name, value in pairs:
+        try:
+            v = float(value)
+        except (TypeError, ValueError):
+            v = np.nan
+        if np.isfinite(v):
+            good[str(name)] = v
+        else:
+            bad[str(name)] = True
+    return good, [n for n in bad if n not in good]
+
+
+def settings_note(names: list[str]) -> str:
+    shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+    return (f"Setting{'s' if len(names) > 1 else ''} {shown} {'were' if len(names) > 1 else 'was'} unreadable and ignored. "
+            "The log is probably damaged.")
+
+
+def believable_start(rows: Iterable, work_out: Callable[[object], datetime]) -> datetime | None:
+    """When the flight started, from the first few GPS rows that give a possible date. None if they don't."""
+    for row in islice(rows, 5):
+        try:
+            when = work_out(row)
+        except (ValueError, OverflowError, OSError):  # blank, infinite, or a year no calendar has
+            continue
+        if believable_date(when):
+            return when.replace(microsecond=0)
+    return None
+
+
+def believable_date(when: datetime) -> bool:
+    return when.year >= 2010 and when <= datetime.now(UTC) + timedelta(days=1)
 
 
 CODES = {"ERR": ("Subsys", "ECode"), "EV": ("Id",), "MODE": ("ModeNum", "Mode"), "ARM": ("ArmState",)}

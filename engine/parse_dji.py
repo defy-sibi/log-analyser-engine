@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from engine.clean import believable_date, believable_start
 from engine.models import LogData, LogMeta
 from engine.parse import ParseError
 
@@ -289,9 +290,11 @@ def parse_dji(path: Path, on_progress: Callable[[int], None] | None = None, api_
             bat["Cells"] = float(dji.details.product_type.battery_cell_num)
         tables["BAT"] = bat
 
-    started = pd.Timestamp(stamps[0][1], unit="s", tz="UTC").floor("us").to_pydatetime() if stamps else dji.details.start_time
+    started = believable_start((s for _, s in stamps), lambda s: pd.Timestamp(s, unit="s", tz="UTC").floor("us").to_pydatetime())
+    if started is None and believable_date(dji.details.start_time):
+        started = dji.details.start_time.replace(microsecond=0)
     meta = LogMeta(vehicle=_vehicle(dji.details.product_type), firmware="", firmware_ok=True, board=None, ekf_msg=None,
-                   start_utc=started.replace(microsecond=0) if started.year >= 2010 else None,
+                   start_utc=started,
                    duration_s=float(t[-1]), autopilot="DJI")
     if on_progress:
         on_progress(100)

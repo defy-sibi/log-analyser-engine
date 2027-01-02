@@ -2,6 +2,7 @@
 import copy
 import random
 import re
+from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pandas as pd
@@ -9,8 +10,9 @@ import pytest
 
 import engine.parse
 from engine import analyse
+from engine.checks.base import fmt_t
 from engine.checks.vibration import VibrationCheck
-from engine.clean import believable_times
+from engine.clean import believable_start, believable_times, readable_settings
 from engine.parse import parse_log
 from engine.windows import union
 from tests.djilog import make_dji_flight
@@ -145,3 +147,59 @@ def test_damaged_file_keeps_its_length_and_says_so(logs, parsed, tmp_path, kind)
         notes += any("damaged" in n for n in rep.notes)
     assert notes
     assert not parsed[kind].notes  # and an undamaged log isn't accused
+
+
+def test_unreadable_settings_are_left_out_and_named():
+    pairs = [("A", 1.5), ("B", float("nan")), ("C", b"fff?"), ("D", float("inf")), ("E", 2), ("E", float("nan"))]
+    assert readable_settings(pairs) == ({"A": 1.5, "E": 2.0}, ["B", "C", "D"])
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf")])
+def test_a_damaged_motor_setting_keeps_the_report_and_is_explained(tmp_path, value):
+    """Damaged in the file itself, so the whole path from reading it to the report is covered."""
+    make_flight(tmp_path / "a.bin", duration=90, rate=4)
+    raw = bytearray((tmp_path / "a.bin").read_bytes())
+    at = raw.index(b"SERVO1_FUNCTION")
+    raw[at + 16:at + 20] = np.float32(value).tobytes()
+    (tmp_path / "a.bin").write_bytes(raw)
+    r = analyse(tmp_path / "a.bin")
+    assert any("Setting SERVO1_FUNCTION was unreadable and ignored" in n for n in r.notes)
+    motors = next(c for c in r.checks if c.id == "motors")
+    assert motors.status.value != "error" and "Output 1 not judged" in motors.finding
+
+
+def test_impossible_dates_are_not_shown():
+    epoch = datetime(1980, 1, 6, tzinfo=UTC)
+
+    def start(*weeks):
+        return believable_start(weeks, lambda w: epoch + timedelta(weeks=w))
+
+    assert start(65535) is None and start(4e9) is None and start(float("nan")) is None and start() is None
+    assert start(4e9, 2300).year == 2024  # one bad row doesn't hide the good ones after it
+
+
+@pytest.mark.parametrize("row", [0, -1])
+def test_battery_used_is_the_same_in_the_header_and_the_check(monkeypatch, parsed, row):
+    data = copy.copy(parsed["ardupilot"])
+    bat = data.tables["BAT"].copy()
+    bat.loc[bat.index[row], "CurrTot"] = np.nan
+    data.tables = {**data.tables, "BAT": bat}
+    monkeypatch.setattr(engine.parse, "parse_log", lambda *a, **k: data)
+    r = analyse("x")
+    assert r.summary.battery_used_mah > 0
+    assert next(c for c in r.checks if c.id == "battery").metrics["used_mah"][0] == r.summary.battery_used_mah
+
+
+def test_current_below_zero_is_reported_as_a_sensor_fault(monkeypatch, parsed):
+    data = copy.copy(parsed["ardupilot"])
+    data.tables = {**data.tables, "BAT": data.tables["BAT"].assign(Curr=-2.0)}
+    monkeypatch.setattr(engine.parse, "parse_log", lambda *a, **k: data)
+    r = analyse("x")
+    c = next(c for c in r.checks if c.id == "battery")
+    assert "the sensor reads below zero the whole flight. Check its wiring and calibration" in c.finding
+    assert not {"max_current", "used_mah"} & set(c.metrics) and r.summary.battery_used_mah is None
+    assert "min_v" in c.metrics  # voltage is still judged
+
+
+def test_times_before_the_log_starts_have_one_minus_sign():
+    assert [fmt_t(s) for s in (-54, -0.4, -114.2, 59.6, 7322)] == ["-0:54", "0:00", "-1:54", "1:00", "122:02"]

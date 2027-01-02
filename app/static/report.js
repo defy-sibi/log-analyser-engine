@@ -15,8 +15,7 @@
     kids.forEach((k) => k && n.append(k));
     return n;
   };
-  const mmss = (s) => { s = Math.round(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
-  const { reading, limit } = window.DefyFormat;
+  const { reading, limit, clock: mmss } = window.DefyFormat;
 
   async function poll() {
     try {

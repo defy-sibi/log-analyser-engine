@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 
 from engine import windows as W
-from engine.checks.base import Check, blank_share, blanks_note, flag, fmt_t, is_blank
+from engine.checks.base import Check, blank_share, blanks_note, flag, fmt_t, is_blank, join
 from engine.models import CheckResult, FlightContext
 
 
@@ -111,6 +111,10 @@ class MotorCheck(Check):
         if assumed:
             finding += f" (motors assumed on outputs 1-{len(cols)})"
         finding += blanks_note(blank, shares)
+        lost = [n for n in range(1, 33) if f"SERVO{n}_FUNCTION" in ctx.log.unreadable_settings and channel_col(rc, n)]
+        if lost:
+            finding += (f". Output{'s' if len(lost) > 1 else ''} {join([str(n) for n in lost])} not judged: the setting that says "
+                        "which motor it drives is unreadable")
         signals = [f"RCOU.{c}" for c in cols.values()]
         return self.result(finding, flagged, metrics=metrics, used=used, signals=signals)
 

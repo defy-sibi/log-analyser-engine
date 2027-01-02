@@ -121,8 +121,8 @@ def event_windows(times, before: float = 2.0, after: float = 2.0) -> list[Window
 
 
 def fmt_t(seconds: float) -> str:
-    s = int(round(seconds))
-    return f"{s // 60}:{s % 60:02d}"
+    s = round(seconds)
+    return f"{'-' if s < 0 else ''}{abs(s) // 60}:{abs(s) % 60:02d}"
 
 
 def primary(df: pd.DataFrame | None, col: str) -> pd.DataFrame | None:

@@ -19,5 +19,11 @@
   // A limit is a setting, not a measurement: shown as it was set, without the noise of 32-bit storage.
   const limit = (v) => (typeof v === "number" ? String(Number(v.toFixed(3)) + 0) : String(v));
 
-  window.DefyFormat = { reading, limit };
+  // Seconds from the start of the log. PX4 keeps some messages from before it, so 54 s earlier reads as -0:54.
+  function clock(seconds) {
+    const s = Math.abs(Math.round(seconds));
+    return `${Math.round(seconds) < 0 ? "-" : ""}${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }
+
+  window.DefyFormat = { reading, limit, clock };
 })();

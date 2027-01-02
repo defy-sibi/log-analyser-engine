@@ -18,7 +18,14 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from engine.clean import GAP_S, believable_times, damage_note
+from engine.clean import (
+    GAP_S,
+    believable_start,
+    believable_times,
+    damage_note,
+    readable_settings,
+    settings_note,
+)
 from engine.models import LogData, LogMeta
 
 ULOG_MAGIC = b"ULog\x01\x12\x35"
@@ -437,12 +444,11 @@ def _texts(L: _Log) -> list[tuple[float, str]]:
     return out
 
 
-def _start_utc(gps: pd.DataFrame | None, info: dict) -> datetime | None:
+def _start_utc(gps: pd.DataFrame | None) -> datetime | None:
     if gps is not None and "UtcUS" in gps.columns:
         ok = gps[gps["UtcUS"] > 1e15]
-        if len(ok):
-            row = ok.iloc[0]
-            return datetime.fromtimestamp(row["UtcUS"] / 1e6 - row["t"], tz=UTC).replace(microsecond=0)
+        return believable_start((r for _, r in ok.iterrows()),
+                                lambda r: datetime.fromtimestamp(r["UtcUS"] / 1e6 - r["t"], tz=UTC))
     return None
 
 
@@ -481,7 +487,7 @@ def parse_ulog(path: Path, on_progress: Callable[[int], None] | None = None) -> 
     if not L.by_name:
         raise ParseError("PARSE_FAILED", "no readable topics")
     info = u.msg_info_dict
-    params = {k: float(v) for k, v in u.initial_parameters.items()}
+    params, lost = readable_settings(u.initial_parameters.items())
 
     kind = _vehicle(L, params)
     if kind not in ("multicopter", None):
@@ -523,10 +529,10 @@ def parse_ulog(path: Path, on_progress: Callable[[int], None] | None = None) -> 
         firmware_ok=firmware_ok,
         board=info.get("ver_hw"),
         ekf_msg="XKF" if ekf is not None else None,
-        start_utc=_start_utc(gps, info),
+        start_utc=_start_utc(gps),
         duration_s=max(0.0, (L.end - L.t0) / 1e6),
         autopilot="PX4",
     )
     return LogData(meta=meta, tables=tables, params=params, texts=_texts(L), labels=labels,
-                   motor_map=motor_map, damaged=bool(u.file_corruption or L.damaged),
-                   notes=[damage_note(L.damaged)] if L.damaged else [])
+                   motor_map=motor_map, unreadable_settings=lost, damaged=bool(u.file_corruption or L.damaged or lost),
+                   notes=([damage_note(L.damaged)] if L.damaged else []) + ([settings_note(lost)] if lost else []))

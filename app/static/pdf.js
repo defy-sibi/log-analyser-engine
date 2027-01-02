@@ -30,8 +30,7 @@
   const SUBS = { "–": "-", "—": "-", "…": "...", "‘": "'", "’": "'", "“": '"', "”": '"',
     "≥": ">=", "≤": "<=", "→": "->", "›": ">" };
   const latin = (t) => String(t ?? "").replace(/[^\x00-\xff]/g, (c) => SUBS[c] || "?");
-  const mmss = (s) => { s = Math.round(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
-  const { reading, limit } = window.DefyFormat;
+  const { reading, limit, clock: mmss } = window.DefyFormat;
 
   async function chartImage(data, duration) {
     const traces = data.lines.map((l, i) => ({ x: l.t, y: l.y, name: l.name, type: "scatter", mode: "lines",
